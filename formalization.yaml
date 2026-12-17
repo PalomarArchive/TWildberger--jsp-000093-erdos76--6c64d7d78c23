@@ -1,0 +1,141 @@
+version: v0.4
+project:
+  name: 'Erdős Problem 76: Monochromatic Triangle Packings in Red-Blue Graphs'
+  description: >-
+    An unconditional, sorry-free, custom-axiom-free, and native_decide-free Lean 4.36.0
+    formalization resolving Erdős Problem 76 (JSP-000093), proving that every two-coloring of the
+    edges of K_n contains (1/12 - o(1)) n^2 pairwise edge-disjoint monochromatic triangles and that
+    1/12 is asymptotically best possible (Erdos76.erdos_76_lower_bound, Erdos76.erdos_76_sharp,
+    Erdos76.erdos_76_tendsto, and Erdos76.erdos_76_sharp_two_coloring), formalizing Gruslys and
+    Letzter (arXiv:2008.05311 and companion paper arXiv:2008.05313) together with Haxell-Rödl
+    fractional-to-integral triangle packing and pure-kernel rational LP + isomorphism DAG
+    certificates.
+  authors:
+  - Tyler Wildberger
+  - Anugya Sood
+  license: Apache-2.0
+  responsible_maintainers:
+  - Tyler Wildberger
+  - Anugya Sood
+classification:
+  arxiv:
+  - math.CO
+  msc2020:
+  - '05C70'
+  - '05C55'
+  - '05C35'
+  - '68V20'
+sources:
+- title: 'Monochromatic triangle packings in red-blue graphs'
+  authors:
+  - Vytautas Gruslys
+  - Shoham Letzter
+  type: paper
+  relationship: formalizes
+  id: https://arxiv.org/abs/2008.05311
+  location: https://arxiv.org/abs/2008.05311
+  note: >-
+    Formalizes Theorem 1.2, Corollary 2.2, Theorem 2.4, Theorem 2.6, Lemma 2.7, Lemma 2.10, and
+    Lemma 2.11 (including a formal 3-blob cross-packing repair of the [3,3,3,4,4]* Appendix B edge
+    case at L1318/L1374 and an analytical n = 18..22 k <= 2 almost-bipartite induction discharging
+    N = 19..22 of Lemma 2.10).
+- title: 'Fractional triangle packings in almost complete graphs'
+  authors:
+  - Vytautas Gruslys
+  - Shoham Letzter
+  type: paper
+  relationship: formalizes
+  id: https://arxiv.org/abs/2008.05313
+  location: https://arxiv.org/abs/2008.05313
+  note: >-
+    Formalizes Theorem 1.1 / Theorem 2.8 (thm_n_four: every n-vertex graph with n >= 7 and at least
+    C(n,2) - (n - 4) edges admits a fractional triangle decomposition), including all 72,704 exact
+    rational primal LP certificates and 1,066,419 Shared Active DAG canonicalization steps verified
+    in Lean 4's pure kernel without native_decide.
+- title: 'Erdős Problem #76'
+  authors:
+  - Thomas F. Bloom
+  - Paul Erdős
+  - Ralph J. Faudree
+  - Edward T. Ordman
+  type: web
+  relationship: background
+  id: https://www.erdosproblems.com/76
+  location: https://www.erdosproblems.com/76
+  note: >-
+    Problem page tracking Erdős Problem 76 on the minimum number of pairwise edge-disjoint
+    monochromatic triangles in 2-edge-colorings of K_n (OEIS A060407).
+related_formalizations: []
+status:
+  scope: >-
+    Complete unconditional proofs of Erdos76.erdos_76_lower_bound, Erdos76.erdos_76_sharp,
+    Erdos76.erdos_76_tendsto, and Erdos76.erdos_76_sharp_two_coloring across all four pillars
+    (Haxell-Rödl nibble packing, pentagon and almost-bipartite inductions, arXiv:2008.05313
+    thm_n_four, and arXiv:2008.05311 lem_computer) with zero sorrys, zero custom axioms, and zero
+    native_decide compiler-trust axioms.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms:
+  - propext
+  - Classical.choice
+  - Quot.sound
+automation:
+  methods:
+  - method: agent
+    models:
+    - Gemini 3 Pro
+    - Claude Opus 5.5
+    - GPT-6.2
+    - Kimi K3.1 Pro
+    framework: Google Antigravity + mumo deliberation
+    tool_setup: >-
+      Multi-model mathematical blueprint & lemma-DAG decomposition, pure-kernel NatTrie + GMP
+      WordStream rational LP and canonicalization certificate verification (zero native_decide),
+      and multi-kernel verification via leanchecker and lake comparator --paranoid.
+fidelity:
+  divergences:
+  - kind: proof_repair
+    location: Erdos76/Pentagon.lean
+    note: >-
+      In Appendix B of arXiv:2008.05311 (L1318/L1374, [3,3,3,4,4]*), two removed cross-edges in
+      A_1 x A_5 meet on the size-4 side, making a 2-blob cross half-packing impossible; repaired
+      unconditionally in Lean by packing the 3-blob triple (A_1, A_5, A_4) jointly via
+      prop_ABC_three_four_complete.
+review:
+  status: Co-author reviewed and pure-kernel verified in Lean 4.36.0.
+  reviewers:
+  - Tyler Wildberger
+  - Anugya Sood (Hebrew University of Jerusalem)
+alignment:
+  namespace: Erdos76Challenge
+  statements:
+  - source: 'Gruslys & Letzter (arXiv:2008.05311), Theorem 1.2'
+    lean: Erdos76Challenge.erdos_76_lower_bound
+    module: Solution
+    status: proved
+    note: Asymptotic (1/12 - eps) n^2 pairwise edge-disjoint monochromatic triangle lower bound.
+  - source: 'Erdős Problem #76 (Gruslys & Letzter arXiv:2008.05311, Theorem 1.2 + balanced bipartite upper bound)'
+    lean: Erdos76Challenge.erdos_76_sharp
+    module: Solution
+    status: proved
+    note: Two-sided sharp asymptotic determination over SimpleGraph (Fin n).
+  - source: 'Erdős-Faudree-Ordman extremal density limit'
+    lean: Erdos76Challenge.erdos_76_tendsto
+    module: Solution
+    status: proved
+    note: Filter.Tendsto convergence of minMonoPackingNumber(n) / n^2 to 1/12.
+  - source: 'Erdős Problem #76 over TwoEdgeColoring (Sym2 (Fin n) -> Bool)'
+    lean: Erdos76Challenge.erdos_76_sharp_two_coloring
+    module: Solution
+    status: proved
+    note: Direct Boolean 2-edge-coloring sharp two-sided resolution.
+  - source: 'Gruslys & Letzter (arXiv:2008.05311), Theorem 1.2 (internal library module)'
+    lean: Erdos76.erdos_76_sharp
+    module: Erdos76.Main
+    status: proved
+    note: Internal library proof backing Solution.lean.
+acknowledgements: >-
+  This research was supported by the Israel Science Foundation within the MAPATZ program
+  (Grant No. 399/23). We also thank Vytautas Gruslys and Shoham Letzter, Thomas F. Bloom
+  (erdosproblems.com), Mathlib, Lean 4, and the authors of lean4lean, nanoda_rs, con-leche,
+  and con-ron.

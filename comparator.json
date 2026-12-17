@@ -1,0 +1,15 @@
+{
+  "challenge_module": "Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "Erdos76Challenge.erdos_76_lower_bound",
+    "Erdos76Challenge.erdos_76_sharp",
+    "Erdos76Challenge.erdos_76_tendsto",
+    "Erdos76Challenge.erdos_76_sharp_two_coloring"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}
