@@ -1,6 +1,6 @@
 module
 
-public import Erdos76.Lemma2SoundnessSimd
+public import Erdos76.Lemma2SoundnessV4
 
 /-!
 # Soundness of `Lemma2Checker` Part III: Structural Stack Machine, `foldBlocks18` & Level Lifting
@@ -923,10 +923,10 @@ private lemma stepActiveSimd_sound {n N startPar endPar pIdx nextP remP
       ParRangeValid n N parTrie nextTrie startPar pIdx ∧
       SharedValid n N sharedTrie nextTrie shIdx ∧
       SimdStackInv n N parTrie nextTrie pIdx todo rMask bMask)
-    (hok : stepActiveSimd N (choose2Fast N) sharedTrie nextTrie
+    (hok : stepActiveSimdSpec N (choose2Fast N) sharedTrie nextTrie
       nextP remP rMask bMask matR matB todo shIdx nL accR accB w = some st') :
     SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st' := by
-  unfold stepActiveSimd at hok
+  unfold stepActiveSimdSpec at hok
   simp only [forceNat_eq] at hok
   set tag := w &&& 15
   cases ht0 : Nat.beq tag 0 with
@@ -1085,7 +1085,7 @@ private lemma stepChunkSimd_sound {n N startPar endPar w : ℕ}
     {parTrie sharedTrie nextTrie : NatTrie} {st st' : SimdChunkState}
     (hN_eq : N = n + 1) (hN : N ≤ 18)
     (hinv : SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st)
-    (hok : stepChunkSimd N (choose2Fast n) (choose2Fast N)
+    (hok : stepChunkSimdSpec N (choose2Fast n) (choose2Fast N)
       parTrie sharedTrie nextTrie w st = some st') :
     SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st' := by
   cases st with
@@ -1097,7 +1097,7 @@ private lemma stepChunkSimd_sound {n N startPar endPar w : ℕ}
       cases remP with
       | zero => cases hok
       | succ rem' =>
-          unfold stepChunkSimd at hok; dsimp only at hok
+          unfold stepChunkSimdSpec at hok; dsimp only at hok
           cases hget : trieGet parTrie pIdx with
           | none => rw [hget] at hok; cases hok
           | some pPack =>
@@ -1160,12 +1160,11 @@ theorem verifyParentChunk18Simd_sound {n startPar numPar startSh endSh : ℕ}
     n ≤ 17 ∧
     ParRangeValid n (n + 1) parTrie nextTrie startPar (startPar + numPar) ∧
     SharedValid n (n + 1) sharedTrie nextTrie endSh := by
-  unfold verifyParentChunk18Simd at hok
+  rw [verifyParentChunk18Simd_eq_fold] at hok
   cases hn_b : Nat.ble n 17 with
   | false => rw [hn_b] at hok; cases hok
   | true =>
       rw [hn_b] at hok; dsimp only at hok
-      simp only [forceNat_eq] at hok
       have hn17 : n ≤ 17 := natBle_eq_true_iff.mp hn_b
       have hN18 : n + 1 ≤ 18 := by omega
       have hinit : SimdChunkStateInv n (n + 1) startPar (startPar + numPar)
@@ -1175,7 +1174,7 @@ theorem verifyParentChunk18Simd_sound {n startPar numPar startSh endSh : ℕ}
         foldTreeThenSimd_sound
           (SimdChunkStateInv n (n + 1) startPar (startPar + numPar) parTrie sharedTrie nextTrie)
           _ (finishChunkSimd (n * (n + 1)) (n + 1) (choose2Fast (n + 1)) (choose3Fast (n + 1)) endSh)
-          (fun w _ _ hi hs => stepChunkSimd_sound rfl hN18 hi hs)
+          (fun w _ _ hi hs => stepChunkSimd_sound rfl hN18 hi ((stepChunkSimd_eq_spec ..) ▸ hs))
           allBlocks _ hinit hok
       cases sf with
       | active _ _ _ _ _ _ _ _ _ _ _ => cases hsf_done

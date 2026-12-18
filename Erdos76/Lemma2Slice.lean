@@ -103,10 +103,9 @@ theorem verifyParentChunk18Simd_of_slice
       verifyParentChunk18Simd n startPar numPar startSh endSh parTrie sharedTrie nextTrie blks = true := by
   rcases hchain with ⟨blks, hblks⟩
   refine ⟨blks, ?_⟩
-  unfold verifyParentChunk18Simd
-  rw [hn]
+  rw [verifyParentChunk18Simd_eq_fold, hn]
   dsimp only
-  rw [forceNat_eq, hn12, forceNat_eq, hN, forceNat_eq, hcap, forceNat_eq, hmp, forceNat_eq, hmt]
+  rw [hn12, hN, hcap, hmp, hmt]
   exact hblks
 
 theorem parentSeqVerified_of_slice

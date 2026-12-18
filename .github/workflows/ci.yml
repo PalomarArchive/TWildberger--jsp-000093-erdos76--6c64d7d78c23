@@ -29,8 +29,8 @@ jobs:
       - name: Check Lean source requirements
         run: python3 scripts/check-lean-sources.py
 
-  build-and-compare:
-    name: Build library, audit, and multi-kernel comparator
+  build-and-leanchecker:
+    name: Build library, audit, and fresh leanchecker
     runs-on: ubuntu-latest
     timeout-minutes: 360
     steps:
@@ -40,11 +40,23 @@ jobs:
       - uses: leanprover/lean-action@v1
         with:
           build: false
-      - name: Build Erdos76, Challenge, Solution, and Audit
+      - name: Build Erdos76, Challenge, Solution, Audit, and leanchecker
         run: |
           lake exe cache get
           lake build
           lake env leanchecker --fresh Solution
+
+  comparator:
+    name: Palomar multi-kernel comparator (Lean, NanoDa, con-ron)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          build: false
       - name: Install bubblewrap and run Palomar multi-kernel comparator
         run: |
           sudo apt-get update -qq >/dev/null

@@ -2469,14 +2469,14 @@ private lemma loadSlot_sum_range {N M : ℕ} (W : ℕ → Finset (Fin N) → ℕ
 If `verifySingleBatchSimd` returns `true` for `(K, accR, accB)`, then for every lane `l < K` and
 every `N`-vertex graph `G` respecting `((accR >>> (160 * l)) &&& mask153,
 (accB >>> (160 * l)) &&& mask153)`, `fpack G > n * (n + 1) / 4`. -/
-theorem verifySingleBatchSimd_sound {n N K accR accB : ℕ} {simdBlocks : List (List ℕ)}
+theorem verifySingleBatchSimdSpec_sound {n N K accR accB : ℕ} {simdBlocks : List (List ℕ)}
     (hN : N ≤ 18)
-    (hok : verifySingleBatchSimd (n * (n + 1)) N (choose2Fast N) (choose3Fast N) K accR accB
+    (hok : verifySingleBatchSimdSpec (n * (n + 1)) N (choose2Fast N) (choose3Fast N) K accR accB
       simdBlocks = true) :
     ∀ l < K, ∀ G : SimpleGraph (Fin N),
       RespectsMasks ((accR >>> (160 * l)) &&& mask153) ((accB >>> (160 * l)) &&& mask153) G →
       ¬ (fpack G ≤ (n : ℝ) * ((n : ℝ) + 1) / 4) := by
-  unfold verifySingleBatchSimd at hok
+  unfold verifySingleBatchSimdSpec at hok
   cases hK0 : Nat.beq K 0 with
   | true =>
       have : K = 0 := Nat.eq_of_beq_eq_true hK0

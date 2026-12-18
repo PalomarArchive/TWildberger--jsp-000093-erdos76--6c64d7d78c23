@@ -503,4 +503,371 @@ theorem L18CoverRangeVerified.join {layer18 : NatTrie} {s c1 s2 c2 cTot : Nat}
   · exact h1 idx hlo hlt
   · exact h2 idx (by omega) (by omega)
 
+/-! ### 6. Pure-Core V4 Equivalences (`trieGetFast_eq`, `packLeaves160_eq`, `stepChunkSimd_eq_spec`) -/
+
+theorem trieGetFuel_eq {k : Nat} :
+    ∀ (t : NatTrie) (idx : Nat), idx < 2 ^ k → trieGetFuel (k + 1) t idx = trieGet t idx := by
+  induction k with
+  | zero =>
+      intro t idx hlt
+      have h0 : idx = 0 := by omega
+      subst h0
+      cases t <;> rfl
+  | succ k' ih =>
+      intro t idx hlt
+      cases t with
+      | empty =>
+          cases idx <;> rfl
+      | leaf v =>
+          cases idx <;> rfl
+      | node v l r =>
+          cases idx with
+          | zero => rfl
+          | succ m =>
+              have hm_sh : m >>> 1 < 2 ^ k' := by
+                rw [Nat.shiftRight_eq_div_pow]
+                have h2 : 2 ^ (k' + 1) = 2 ^ k' * 2 := Nat.pow_succ 2 k'
+                omega
+              change (forceNat (m >>> 1) fun m1 =>
+                @Bool.casesOn (fun _ => Option Nat) (Nat.beq (m &&& 1) 0)
+                  (trieGetFuel (k' + 1) r m1)
+                  (trieGetFuel (k' + 1) l m1)) =
+                @Bool.casesOn (fun _ => Option Nat) (Nat.beq (m &&& 1) 0)
+                  (trieGet r (m >>> 1))
+                  (trieGet l (m >>> 1))
+              rw [forceNat_eq, ih r (m >>> 1) hm_sh, ih l (m >>> 1) hm_sh]
+
+theorem trieGetFast_eq (t : NatTrie) (idx : Nat) :
+    trieGetFast t idx = trieGet t idx := by
+  unfold trieGetFast
+  cases hb : Nat.ble 262144 idx with
+  | true => rfl
+  | false =>
+      have hnot : ¬ (262144 ≤ idx) := by rw [← Nat.ble_eq]; simp [hb]
+      have hlt : idx < 2 ^ 18 := by
+        have h18 : (2 : Nat) ^ 18 = 262144 := by decide
+        omega
+      exact trieGetFuel_eq t idx hlt
+
+theorem buildSymMatV4_eq (cap mask0 : Nat) :
+    buildSymMatV4 cap mask0 = buildSymMat cap mask0 := by
+  unfold buildSymMatV4 buildSymMat
+  simp only [forceNat_eq, trieGetFast_eq]
+
+theorem checkSubIsoV4_eq (N maxPairRk matR matB target sw permPack : Nat) :
+    checkSubIsoV4 N maxPairRk matR matB target sw permPack =
+      checkSubIsoJoint N maxPairRk matR matB target sw permPack :=
+  rfl
+
+theorem finishLeafSimdV4_eq (sharedTrie : NatTrie) (nextP remP : Nat)
+    (todo : List SimdTreeCont) (shIdx nL accR accB : Nat) :
+    finishLeafSimdV4 sharedTrie nextP remP todo shIdx nL accR accB =
+      finishLeafSimd sharedTrie nextP remP todo shIdx nL accR accB := by
+  unfold finishLeafSimdV4 finishLeafSimd
+  suffices h : ∀ sh,
+      (match unwindSharedV3 sharedTrie todo sh with
+       | .fail => none
+       | .done sh1 => some (sh1, (none : Option (Nat × Nat × Nat × Nat × List SimdTreeCont)))
+       | .next sh1 rM1 bM1 mR1 mB1 todo1 => some (sh1, some (rM1, bM1, mR1, mB1, todo1))) =
+      unwindSharedSimd sharedTrie todo sh by
+    rw [← h shIdx]
+    cases unwindSharedV3 sharedTrie todo shIdx <;> rfl
+  induction todo with
+  | nil => intro sh; rfl
+  | cons hd tl ih =>
+      intro sh
+      cases hd with
+      | branchBlue rM bM mR mB => rfl
+      | popShared gPack =>
+          change (match (match trieGetFast sharedTrie sh with
+            | none => UnwindRes.fail
+            | some shPack =>
+                match Nat.beq shPack gPack with
+                | false => UnwindRes.fail
+                | true => forceNat (sh + 1) fun sh1 => unwindSharedV3 sharedTrie tl sh1) with
+            | .fail => none
+            | .done sh1 => some (sh1, none)
+            | .next sh1 rM1 bM1 mR1 mB1 todo1 => some (sh1, some (rM1, bM1, mR1, mB1, todo1))) =
+            (match trieGet sharedTrie sh with
+            | none => none
+            | some shPack =>
+                match Nat.beq shPack gPack with
+                | false => none
+                | true => forceNat (sh + 1) fun sh1 => unwindSharedSimd sharedTrie tl sh1)
+          rw [trieGetFast_eq]
+          cases trieGet sharedTrie sh with
+          | none => rfl
+          | some shPack =>
+              dsimp only
+              cases Nat.beq shPack gPack with
+              | false => rfl
+              | true =>
+                  dsimp only
+                  simp only [forceNat_eq]
+                  exact ih (sh + 1)
+
+theorem stepActiveSimd_eq_spec (N maxPairRk : Nat) (sharedTrie nextTrie : NatTrie)
+    (nextP remP rMask bMask matR matB : Nat) (todo : List SimdTreeCont)
+    (shIdx nL accR accB w : Nat) :
+    stepActiveSimd N maxPairRk sharedTrie nextTrie nextP remP rMask bMask matR matB todo shIdx nL accR accB w =
+      stepActiveSimdSpec N maxPairRk sharedTrie nextTrie nextP remP rMask bMask matR matB todo shIdx nL accR accB w := by
+  unfold stepActiveSimd stepActiveSimdSpec
+  simp only [forceNat_eq, trieGetFast_eq, checkSubIsoV4_eq, finishLeafSimdV4_eq]
+
+theorem stepChunkSimd_eq_spec (N parPairCap maxPairRk : Nat)
+    (parTrie sharedTrie nextTrie : NatTrie) (w : Nat) (st : SimdChunkState) :
+    stepChunkSimd N parPairCap maxPairRk parTrie sharedTrie nextTrie w st =
+      stepChunkSimdSpec N parPairCap maxPairRk parTrie sharedTrie nextTrie w st := by
+  cases st with
+  | active => exact stepActiveSimd_eq_spec ..
+  | waiting pIdx remP shIdx nL accR accB =>
+      cases remP with
+      | zero => rfl
+      | succ rem1 =>
+          unfold stepChunkSimd stepChunkSimdSpec
+          dsimp only
+          simp only [forceNat_eq, trieGetFast_eq, buildSymMatV4_eq, stepActiveSimd_eq_spec]
+
+private theorem shift_or_pair_assoc (A x1 x0 sh : Nat) :
+    (A <<< (sh <<< 1)) ||| ((x1 <<< sh) ||| x0) = (((A <<< sh) ||| x1) <<< sh) ||| x0 := by
+  have hsh2 : sh <<< 1 = sh + sh := by
+    rw [Nat.shiftLeft_eq]
+    change sh * 2 = sh + sh
+    omega
+  rw [hsh2]
+  apply Nat.eq_of_testBit_eq
+  intro k
+  simp only [Nat.testBit_or, Nat.testBit_shiftLeft]
+  by_cases h1 : k ≥ sh
+  · by_cases h2 : k ≥ sh + sh
+    · have hsub1 : k - sh ≥ sh := by omega
+      have hsub2 : k - (sh + sh) = k - sh - sh := by omega
+      simp [h1, h2, hsub1, hsub2, Bool.or_assoc]
+    · have hsub1 : ¬ (k - sh ≥ sh) := by omega
+      simp [h1, h2, hsub1]
+  · have h2 : ¬ (k ≥ sh + sh) := by omega
+    simp [h1, h2]
+
+private theorem packSeq_packPairsGo (sh : Nat) :
+    ∀ (xs : List Nat),
+      packSeq (sh <<< 1) (packPairsGo sh xs none) = packSeq sh xs ∧
+      ∀ a : Nat, packSeq (sh <<< 1) (packPairsGo sh xs (some a)) = (packSeq sh xs <<< sh) ||| a := by
+  intro xs
+  induction xs with
+  | nil =>
+      refine ⟨rfl, fun a => ?_⟩
+      change ((0 <<< (sh <<< 1)) ||| a) = ((0 <<< sh) ||| a)
+      simp
+  | cons x tl ih =>
+      refine ⟨ih.2 x, fun a => ?_⟩
+      change packSeq (sh <<< 1) (forceNat ((x <<< sh) ||| a) fun p => p :: packPairsGo sh tl none) =
+        (((packSeq sh tl <<< sh) ||| x) <<< sh) ||| a
+      rw [forceNat_eq]
+      change (packSeq (sh <<< 1) (packPairsGo sh tl none) <<< (sh <<< 1)) ||| ((x <<< sh) ||| a) =
+        (((packSeq sh tl <<< sh) ||| x) <<< sh) ||| a
+      rw [ih.1]
+      exact shift_or_pair_assoc (packSeq sh tl) x a sh
+
+theorem packBalancedGo_eq (fuel : Nat) :
+    ∀ (sh : Nat) (xs : List Nat), packBalancedGo fuel sh xs = packSeq sh xs := by
+  induction fuel with
+  | zero => intros; rfl
+  | succ f ih =>
+      intro sh xs
+      cases xs with
+      | nil => rfl
+      | cons x0 tl =>
+          cases tl with
+          | nil =>
+              change x0 = (0 <<< sh) ||| x0
+              simp
+          | cons x1 rest =>
+              change forceNat (sh <<< 1) (fun sh2 => packBalancedGo f sh2 (packPairsStep sh (x0 :: x1 :: rest))) =
+                packSeq sh (x0 :: x1 :: rest)
+              rw [forceNat_eq, ih]
+              exact (packSeq_packPairsGo sh (x0 :: x1 :: rest)).1
+
+theorem packLeaves160_eq (xs : List Nat) :
+    packLeaves160 xs = packSeq 160 xs :=
+  packBalancedGo_eq 13 160 xs
+
+def fastToSimdState : FastChunkState → SimdChunkState
+  | .waiting p rem sh nL lR lB =>
+      .waiting p rem sh nL (packSeq 160 lR) (packSeq 160 lB)
+  | .active p rem rM bM mR mB todo sh nL lR lB =>
+      .active p rem rM bM mR mB todo sh nL (packSeq 160 lR) (packSeq 160 lB)
+
+theorem finishLeafV3_sim (sharedTrie : NatTrie) (nextP remP : Nat)
+    (todo : List SimdTreeCont) (shIdx nL : Nat) (lR lB : List Nat) :
+    Option.map fastToSimdState (finishLeafV3 sharedTrie nextP remP todo shIdx nL lR lB) =
+      finishLeafSimdV4 sharedTrie nextP remP todo shIdx nL (packSeq 160 lR) (packSeq 160 lB) := by
+  unfold finishLeafV3 finishLeafSimdV4
+  cases unwindSharedV3 sharedTrie todo shIdx <;> rfl
+
+theorem stepActiveV3_sim (N maxPairRk : Nat) (sharedTrie nextTrie : NatTrie)
+    (nextP remP rMask bMask matR matB : Nat) (todo : List SimdTreeCont)
+    (shIdx nL : Nat) (lR lB : List Nat) (w : Nat) :
+    Option.map fastToSimdState
+      (stepActiveV3 N maxPairRk sharedTrie nextTrie nextP remP rMask bMask matR matB todo shIdx nL lR lB w) =
+    stepActiveSimd N maxPairRk sharedTrie nextTrie nextP remP rMask bMask matR matB todo shIdx nL
+      (packSeq 160 lR) (packSeq 160 lB) w := by
+  unfold stepActiveV3 stepActiveSimd
+  simp only [forceNat_eq]
+  cases Nat.beq (w &&& 15) 0
+  · dsimp only
+    cases Nat.beq (w &&& 15) 1
+    · dsimp only
+      cases Nat.beq (w &&& 15) 5
+      · dsimp only
+        cases Nat.beq (w &&& 15) 6
+        · dsimp only
+          cases Nat.beq (w &&& 15) 2
+          · dsimp only
+            cases Nat.beq (w &&& 15) 3
+            · rfl
+            · dsimp only
+              cases checkPentagon17Word N rMask bMask (w >>> 4)
+              · rfl
+              · exact finishLeafV3_sim ..
+          · dsimp only
+            cases trieGetFast nextTrie ((w >>> 5) &&& 65535)
+            · rfl
+            · dsimp only
+              cases checkSubIsoV4 N maxPairRk matR matB _ ((w >>> 4) &&& 1) (w >>> 21)
+              · rfl
+              · exact finishLeafV3_sim ..
+        · dsimp only
+          cases Nat.beq w 6 <;> rfl
+      · dsimp only
+        cases natBlt ((w >>> 5) &&& 0xfffff) shIdx
+        · rfl
+        · dsimp only
+          cases trieGetFast sharedTrie ((w >>> 5) &&& 0xfffff)
+          · rfl
+          · dsimp only
+            cases checkSubIsoV4 N maxPairRk matR matB _ ((w >>> 4) &&& 1) (w >>> 25)
+            · rfl
+            · exact finishLeafV3_sim ..
+    · dsimp only
+      cases Nat.beq w 1
+      · rfl
+      · exact finishLeafV3_sim sharedTrie nextP remP todo shIdx (nL + 1) (rMask :: lR) (bMask :: lB)
+  · dsimp only
+    cases natBlt (w >>> 4) maxPairRk
+    · rfl
+    · dsimp only
+      cases trieGetFast pairSymTrie18 (w >>> 4)
+      · rfl
+      · dsimp only
+        cases Nat.beq ((rMask ||| bMask) &&& (1 <<< (w >>> 4))) 0 <;> rfl
+
+theorem stepChunkV3_sim (N parPairCap maxPairRk : Nat)
+    (parTrie sharedTrie nextTrie : NatTrie) (w : Nat) (st : FastChunkState) :
+    Option.map fastToSimdState (stepChunkV3 N parPairCap maxPairRk parTrie sharedTrie nextTrie w st) =
+      stepChunkSimd N parPairCap maxPairRk parTrie sharedTrie nextTrie w (fastToSimdState st) := by
+  cases st with
+  | active => exact stepActiveV3_sim ..
+  | waiting pIdx remP shIdx nL lR lB =>
+      cases remP with
+      | zero => rfl
+      | succ rem1 =>
+          unfold stepChunkV3 stepChunkSimd
+          dsimp only [fastToSimdState]
+          cases trieGetFast parTrie pIdx
+          · rfl
+          · dsimp only
+            simp only [forceNat_eq]
+            cases (Nat.beq (_ >>> 306) 0 &&
+                   Nat.beq (gRMask18 _ >>> parPairCap) 0 &&
+                   Nat.beq (gBMask18 _ >>> parPairCap) 0 &&
+                   Nat.beq (gRMask18 _ &&& gBMask18 _) 0)
+            · rfl
+            · exact stepActiveV3_sim ..
+
+theorem foldStep18_fast_sim (stepF : Nat → FastChunkState → Option FastChunkState)
+    (stepS : Nat → SimdChunkState → Option SimdChunkState)
+    (hsim : ∀ w st, Option.map fastToSimdState (stepF w st) = stepS w (fastToSimdState st))
+    (ws : List Nat) :
+    ∀ st : FastChunkState,
+      Option.map fastToSimdState (foldStep18 stepF ws st) =
+        foldStep18 stepS ws (fastToSimdState st) := by
+  induction ws with
+  | nil => intro st; rfl
+  | cons w rest ih =>
+      intro st
+      have h1 : foldStep18 stepF (w :: rest) st =
+          Option.casesOn (stepF w st) none (foldStep18 stepF rest) := rfl
+      have h2 : foldStep18 stepS (w :: rest) (fastToSimdState st) =
+          Option.casesOn (stepS w (fastToSimdState st)) none (foldStep18 stepS rest) := rfl
+      rw [h1, h2, ← hsim w st]
+      cases stepF w st with
+      | none => rfl
+      | some st1 => exact ih st1
+
+theorem finishChunkV3_sim (n12 N maxPairRk maxTriRk endSh : Nat)
+    (st : FastChunkState) (simdBlocks : List (List Nat)) :
+    finishChunkV3 n12 N maxPairRk maxTriRk endSh st simdBlocks =
+      finishChunkSimd n12 N maxPairRk maxTriRk endSh (fastToSimdState st) simdBlocks := by
+  cases st with
+  | active => rfl
+  | waiting _ remP shIdx nL lR lB =>
+      unfold finishChunkV3 finishChunkSimd
+      dsimp only [fastToSimdState]
+      simp only [forceNat_eq, packLeaves160_eq]
+
+theorem foldTreeV3_sim (stepF : Nat → FastChunkState → Option FastChunkState)
+    (stepS : Nat → SimdChunkState → Option SimdChunkState)
+    (finF : FastChunkState → List (List Nat) → Bool)
+    (finS : SimdChunkState → List (List Nat) → Bool)
+    (hsim : ∀ w st, Option.map fastToSimdState (stepF w st) = stepS w (fastToSimdState st))
+    (hfin : ∀ st blks, finF st blks = finS (fastToSimdState st) blks)
+    (blks : List (List Nat)) :
+    ∀ st : FastChunkState,
+      foldTreeV3 stepF finF blks st = foldTreeThenSimd stepS finS blks (fastToSimdState st) := by
+  induction blks with
+  | nil => intro st; exact hfin st []
+  | cons blk rest ih =>
+      intro st
+      cases blk with
+      | nil => exact hfin st rest
+      | cons w ws =>
+          have h1 : foldTreeV3 stepF finF ((w :: ws) :: rest) st =
+            @Option.casesOn FastChunkState (fun _ => Bool) (foldStep18 stepF (w :: ws) st) false
+              (foldTreeV3 stepF finF rest) := rfl
+          have h2 : foldTreeThenSimd stepS finS ((w :: ws) :: rest) (fastToSimdState st) =
+            @Option.casesOn SimdChunkState (fun _ => Bool)
+              (foldStep18 stepS (w :: ws) (fastToSimdState st)) false
+              (foldTreeThenSimd stepS finS rest) := rfl
+          rw [h1, h2, ← foldStep18_fast_sim stepF stepS hsim (w :: ws) st]
+          cases foldStep18 stepF (w :: ws) st with
+          | none => rfl
+          | some st1 => exact ih st1
+
+theorem verifyParentChunk18Simd_eq_fold (n startPar numPar startSh endSh : Nat)
+    (parTrie sharedTrie nextTrie : NatTrie) (allBlocks : List (List Nat)) :
+    verifyParentChunk18Simd n startPar numPar startSh endSh parTrie sharedTrie nextTrie allBlocks =
+      (match Nat.ble n 17 with
+       | false => false
+       | true =>
+           foldTreeThenSimd
+             (stepChunkSimd (n + 1) (choose2Fast n) (choose2Fast (n + 1)) parTrie sharedTrie nextTrie)
+             (finishChunkSimd (n * (n + 1)) (n + 1) (choose2Fast (n + 1)) (choose3Fast (n + 1)) endSh)
+             allBlocks
+             (.waiting startPar numPar startSh 0 0 0)) := by
+  unfold verifyParentChunk18Simd
+  cases Nat.ble n 17 with
+  | false => rfl
+  | true =>
+      dsimp only
+      simp only [forceNat_eq]
+      exact foldTreeV3_sim
+        (stepChunkV3 (n + 1) (choose2Fast n) (choose2Fast (n + 1)) parTrie sharedTrie nextTrie)
+        (stepChunkSimd (n + 1) (choose2Fast n) (choose2Fast (n + 1)) parTrie sharedTrie nextTrie)
+        (finishChunkV3 (n * (n + 1)) (n + 1) (choose2Fast (n + 1)) (choose3Fast (n + 1)) endSh)
+        (finishChunkSimd (n * (n + 1)) (n + 1) (choose2Fast (n + 1)) (choose3Fast (n + 1)) endSh)
+        (fun w st => stepChunkV3_sim _ _ _ _ _ _ w st)
+        (fun st blks => finishChunkV3_sim _ _ _ _ _ st blks)
+        allBlocks
+        (.waiting startPar numPar startSh 0 [] [])
+
 end Erdos76.Lemma2Checker
