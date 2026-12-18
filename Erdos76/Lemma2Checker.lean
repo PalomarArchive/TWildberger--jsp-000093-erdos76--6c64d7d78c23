@@ -985,4 +985,724 @@ noncomputable def checkL18CoverRange (layer18 : NatTrie) : Nat → Nat → List 
               forceNat (idx + 1) fun idx' =>
               checkL18CoverRange layer18 rem idx' ws
 
+/-! ### SIMD Butterfly Batch Verifier (`verifyParentChunk18Simd`) -/
+
+kernel_def_compile_nat_trie triEdgesTrie18 := [0x20100, 0x40300, 0x50301, 0x50402, 0x70600, 0x80601, 0x80702, 0x90603, 0x90704, 0x90805, 0xb0a00, 0xc0a01, 0xc0b02, 0xd0a03, 0xd0b04, 0xd0c05, 0xe0a06, 0xe0b07, 0xe0c08, 0xe0d09, 0x100f00, 0x110f01, 0x111002, 0x120f03, 0x121004, 0x121105, 0x130f06, 0x131007, 0x131108, 0x131209, 0x140f0a, 0x14100b, 0x14110c, 0x14120d, 0x14130e, 0x161500, 0x171501, 0x171602, 0x181503, 0x181604, 0x181705, 0x191506, 0x191607, 0x191708, 0x191809, 0x1a150a, 0x1a160b, 0x1a170c, 0x1a180d, 0x1a190e, 0x1b150f, 0x1b1610, 0x1b1711, 0x1b1812, 0x1b1913, 0x1b1a14, 0x1d1c00, 0x1e1c01, 0x1e1d02, 0x1f1c03, 0x1f1d04, 0x1f1e05, 0x201c06, 0x201d07, 0x201e08, 0x201f09, 0x211c0a, 0x211d0b, 0x211e0c, 0x211f0d, 0x21200e, 0x221c0f, 0x221d10, 0x221e11, 0x221f12, 0x222013, 0x222114, 0x231c15, 0x231d16, 0x231e17, 0x231f18, 0x232019, 0x23211a, 0x23221b, 0x252400, 0x262401, 0x262502, 0x272403, 0x272504, 0x272605, 0x282406, 0x282507, 0x282608, 0x282709, 0x29240a, 0x29250b, 0x29260c, 0x29270d, 0x29280e, 0x2a240f, 0x2a2510, 0x2a2611, 0x2a2712, 0x2a2813, 0x2a2914, 0x2b2415, 0x2b2516, 0x2b2617, 0x2b2718, 0x2b2819, 0x2b291a, 0x2b2a1b, 0x2c241c, 0x2c251d, 0x2c261e, 0x2c271f, 0x2c2820, 0x2c2921, 0x2c2a22, 0x2c2b23, 0x2e2d00, 0x2f2d01, 0x2f2e02, 0x302d03, 0x302e04, 0x302f05, 0x312d06, 0x312e07, 0x312f08, 0x313009, 0x322d0a, 0x322e0b, 0x322f0c, 0x32300d, 0x32310e, 0x332d0f, 0x332e10, 0x332f11, 0x333012, 0x333113, 0x333214, 0x342d15, 0x342e16, 0x342f17, 0x343018, 0x343119, 0x34321a, 0x34331b, 0x352d1c, 0x352e1d, 0x352f1e, 0x35301f, 0x353120, 0x353221, 0x353322, 0x353423, 0x362d24, 0x362e25, 0x362f26, 0x363027, 0x363128, 0x363229, 0x36332a, 0x36342b, 0x36352c, 0x383700, 0x393701, 0x393802, 0x3a3703, 0x3a3804, 0x3a3905, 0x3b3706, 0x3b3807, 0x3b3908, 0x3b3a09, 0x3c370a, 0x3c380b, 0x3c390c, 0x3c3a0d, 0x3c3b0e, 0x3d370f, 0x3d3810, 0x3d3911, 0x3d3a12, 0x3d3b13, 0x3d3c14, 0x3e3715, 0x3e3816, 0x3e3917, 0x3e3a18, 0x3e3b19, 0x3e3c1a, 0x3e3d1b, 0x3f371c, 0x3f381d, 0x3f391e, 0x3f3a1f, 0x3f3b20, 0x3f3c21, 0x3f3d22, 0x3f3e23, 0x403724, 0x403825, 0x403926, 0x403a27, 0x403b28, 0x403c29, 0x403d2a, 0x403e2b, 0x403f2c, 0x41372d, 0x41382e, 0x41392f, 0x413a30, 0x413b31, 0x413c32, 0x413d33, 0x413e34, 0x413f35, 0x414036, 0x434200, 0x444201, 0x444302, 0x454203, 0x454304, 0x454405, 0x464206, 0x464307, 0x464408, 0x464509, 0x47420a, 0x47430b, 0x47440c, 0x47450d, 0x47460e, 0x48420f, 0x484310, 0x484411, 0x484512, 0x484613, 0x484714, 0x494215, 0x494316, 0x494417, 0x494518, 0x494619, 0x49471a, 0x49481b, 0x4a421c, 0x4a431d, 0x4a441e, 0x4a451f, 0x4a4620, 0x4a4721, 0x4a4822, 0x4a4923, 0x4b4224, 0x4b4325, 0x4b4426, 0x4b4527, 0x4b4628, 0x4b4729, 0x4b482a, 0x4b492b, 0x4b4a2c, 0x4c422d, 0x4c432e, 0x4c442f, 0x4c4530, 0x4c4631, 0x4c4732, 0x4c4833, 0x4c4934, 0x4c4a35, 0x4c4b36, 0x4d4237, 0x4d4338, 0x4d4439, 0x4d453a, 0x4d463b, 0x4d473c, 0x4d483d, 0x4d493e, 0x4d4a3f, 0x4d4b40, 0x4d4c41, 0x4f4e00, 0x504e01, 0x504f02, 0x514e03, 0x514f04, 0x515005, 0x524e06, 0x524f07, 0x525008, 0x525109, 0x534e0a, 0x534f0b, 0x53500c, 0x53510d, 0x53520e, 0x544e0f, 0x544f10, 0x545011, 0x545112, 0x545213, 0x545314, 0x554e15, 0x554f16, 0x555017, 0x555118, 0x555219, 0x55531a, 0x55541b, 0x564e1c, 0x564f1d, 0x56501e, 0x56511f, 0x565220, 0x565321, 0x565422, 0x565523, 0x574e24, 0x574f25, 0x575026, 0x575127, 0x575228, 0x575329, 0x57542a, 0x57552b, 0x57562c, 0x584e2d, 0x584f2e, 0x58502f, 0x585130, 0x585231, 0x585332, 0x585433, 0x585534, 0x585635, 0x585736, 0x594e37, 0x594f38, 0x595039, 0x59513a, 0x59523b, 0x59533c, 0x59543d, 0x59553e, 0x59563f, 0x595740, 0x595841, 0x5a4e42, 0x5a4f43, 0x5a5044, 0x5a5145, 0x5a5246, 0x5a5347, 0x5a5448, 0x5a5549, 0x5a564a, 0x5a574b, 0x5a584c, 0x5a594d, 0x5c5b00, 0x5d5b01, 0x5d5c02, 0x5e5b03, 0x5e5c04, 0x5e5d05, 0x5f5b06, 0x5f5c07, 0x5f5d08, 0x5f5e09, 0x605b0a, 0x605c0b, 0x605d0c, 0x605e0d, 0x605f0e, 0x615b0f, 0x615c10, 0x615d11, 0x615e12, 0x615f13, 0x616014, 0x625b15, 0x625c16, 0x625d17, 0x625e18, 0x625f19, 0x62601a, 0x62611b, 0x635b1c, 0x635c1d, 0x635d1e, 0x635e1f, 0x635f20, 0x636021, 0x636122, 0x636223, 0x645b24, 0x645c25, 0x645d26, 0x645e27, 0x645f28, 0x646029, 0x64612a, 0x64622b, 0x64632c, 0x655b2d, 0x655c2e, 0x655d2f, 0x655e30, 0x655f31, 0x656032, 0x656133, 0x656234, 0x656335, 0x656436, 0x665b37, 0x665c38, 0x665d39, 0x665e3a, 0x665f3b, 0x66603c, 0x66613d, 0x66623e, 0x66633f, 0x666440, 0x666541, 0x675b42, 0x675c43, 0x675d44, 0x675e45, 0x675f46, 0x676047, 0x676148, 0x676249, 0x67634a, 0x67644b, 0x67654c, 0x67664d, 0x685b4e, 0x685c4f, 0x685d50, 0x685e51, 0x685f52, 0x686053, 0x686154, 0x686255, 0x686356, 0x686457, 0x686558, 0x686659, 0x68675a, 0x6a6900, 0x6b6901, 0x6b6a02, 0x6c6903, 0x6c6a04, 0x6c6b05, 0x6d6906, 0x6d6a07, 0x6d6b08, 0x6d6c09, 0x6e690a, 0x6e6a0b, 0x6e6b0c, 0x6e6c0d, 0x6e6d0e, 0x6f690f, 0x6f6a10, 0x6f6b11, 0x6f6c12, 0x6f6d13, 0x6f6e14, 0x706915, 0x706a16, 0x706b17, 0x706c18, 0x706d19, 0x706e1a, 0x706f1b, 0x71691c, 0x716a1d, 0x716b1e, 0x716c1f, 0x716d20, 0x716e21, 0x716f22, 0x717023, 0x726924, 0x726a25, 0x726b26, 0x726c27, 0x726d28, 0x726e29, 0x726f2a, 0x72702b, 0x72712c, 0x73692d, 0x736a2e, 0x736b2f, 0x736c30, 0x736d31, 0x736e32, 0x736f33, 0x737034, 0x737135, 0x737236, 0x746937, 0x746a38, 0x746b39, 0x746c3a, 0x746d3b, 0x746e3c, 0x746f3d, 0x74703e, 0x74713f, 0x747240, 0x747341, 0x756942, 0x756a43, 0x756b44, 0x756c45, 0x756d46, 0x756e47, 0x756f48, 0x757049, 0x75714a, 0x75724b, 0x75734c, 0x75744d, 0x76694e, 0x766a4f, 0x766b50, 0x766c51, 0x766d52, 0x766e53, 0x766f54, 0x767055, 0x767156, 0x767257, 0x767358, 0x767459, 0x76755a, 0x77695b, 0x776a5c, 0x776b5d, 0x776c5e, 0x776d5f, 0x776e60, 0x776f61, 0x777062, 0x777163, 0x777264, 0x777365, 0x777466, 0x777567, 0x777668, 0x797800, 0x7a7801, 0x7a7902, 0x7b7803, 0x7b7904, 0x7b7a05, 0x7c7806, 0x7c7907, 0x7c7a08, 0x7c7b09, 0x7d780a, 0x7d790b, 0x7d7a0c, 0x7d7b0d, 0x7d7c0e, 0x7e780f, 0x7e7910, 0x7e7a11, 0x7e7b12, 0x7e7c13, 0x7e7d14, 0x7f7815, 0x7f7916, 0x7f7a17, 0x7f7b18, 0x7f7c19, 0x7f7d1a, 0x7f7e1b, 0x80781c, 0x80791d, 0x807a1e, 0x807b1f, 0x807c20, 0x807d21, 0x807e22, 0x807f23, 0x817824, 0x817925, 0x817a26, 0x817b27, 0x817c28, 0x817d29, 0x817e2a, 0x817f2b, 0x81802c, 0x82782d, 0x82792e, 0x827a2f, 0x827b30, 0x827c31, 0x827d32, 0x827e33, 0x827f34, 0x828035, 0x828136, 0x837837, 0x837938, 0x837a39, 0x837b3a, 0x837c3b, 0x837d3c, 0x837e3d, 0x837f3e, 0x83803f, 0x838140, 0x838241, 0x847842, 0x847943, 0x847a44, 0x847b45, 0x847c46, 0x847d47, 0x847e48, 0x847f49, 0x84804a, 0x84814b, 0x84824c, 0x84834d, 0x85784e, 0x85794f, 0x857a50, 0x857b51, 0x857c52, 0x857d53, 0x857e54, 0x857f55, 0x858056, 0x858157, 0x858258, 0x858359, 0x85845a, 0x86785b, 0x86795c, 0x867a5d, 0x867b5e, 0x867c5f, 0x867d60, 0x867e61, 0x867f62, 0x868063, 0x868164, 0x868265, 0x868366, 0x868467, 0x868568, 0x877869, 0x87796a, 0x877a6b, 0x877b6c, 0x877c6d, 0x877d6e, 0x877e6f, 0x877f70, 0x878071, 0x878172, 0x878273, 0x878374, 0x878475, 0x878576, 0x878677, 0x898800, 0x8a8801, 0x8a8902, 0x8b8803, 0x8b8904, 0x8b8a05, 0x8c8806, 0x8c8907, 0x8c8a08, 0x8c8b09, 0x8d880a, 0x8d890b, 0x8d8a0c, 0x8d8b0d, 0x8d8c0e, 0x8e880f, 0x8e8910, 0x8e8a11, 0x8e8b12, 0x8e8c13, 0x8e8d14, 0x8f8815, 0x8f8916, 0x8f8a17, 0x8f8b18, 0x8f8c19, 0x8f8d1a, 0x8f8e1b, 0x90881c, 0x90891d, 0x908a1e, 0x908b1f, 0x908c20, 0x908d21, 0x908e22, 0x908f23, 0x918824, 0x918925, 0x918a26, 0x918b27, 0x918c28, 0x918d29, 0x918e2a, 0x918f2b, 0x91902c, 0x92882d, 0x92892e, 0x928a2f, 0x928b30, 0x928c31, 0x928d32, 0x928e33, 0x928f34, 0x929035, 0x929136, 0x938837, 0x938938, 0x938a39, 0x938b3a, 0x938c3b, 0x938d3c, 0x938e3d, 0x938f3e, 0x93903f, 0x939140, 0x939241, 0x948842, 0x948943, 0x948a44, 0x948b45, 0x948c46, 0x948d47, 0x948e48, 0x948f49, 0x94904a, 0x94914b, 0x94924c, 0x94934d, 0x95884e, 0x95894f, 0x958a50, 0x958b51, 0x958c52, 0x958d53, 0x958e54, 0x958f55, 0x959056, 0x959157, 0x959258, 0x959359, 0x95945a, 0x96885b, 0x96895c, 0x968a5d, 0x968b5e, 0x968c5f, 0x968d60, 0x968e61, 0x968f62, 0x969063, 0x969164, 0x969265, 0x969366, 0x969467, 0x969568, 0x978869, 0x97896a, 0x978a6b, 0x978b6c, 0x978c6d, 0x978d6e, 0x978e6f, 0x978f70, 0x979071, 0x979172, 0x979273, 0x979374, 0x979475, 0x979576, 0x979677, 0x988878, 0x988979, 0x988a7a, 0x988b7b, 0x988c7c, 0x988d7d, 0x988e7e, 0x988f7f, 0x989080, 0x989181, 0x989282, 0x989383, 0x989484, 0x989585, 0x989686, 0x989787]
+
+kernel_def_compile_nat_trie edgeIncTrie18 := [0x2a82301c716c11e0dc0a507805403802301400a004001000, 0x2a92311c816d11f0dd0a607905503902401500b005002400, 0x2aa2321c916e1200de0a707a05603a02501600c006003800, 0x2ab2331ca16f1210df0a807b05703b02601700d007402401, 0x2ac2341cb1701220e00a907c05803c02701800e008403801, 0x2ad2351cc1711230e10aa07d05903d02801900f009803802, 0x2ae2361cd1721240e20ab07e05a03e02901a010407405404, 0x2af2371ce1731250e30ac07f05b03f02a01b011408406804, 0x2b02381cf1741260e40ad08005c04002b01c012409806805, 0x2b12391d01751270e50ae08105d04102c01d013809808807, 0x2b223a1d11761280e60af08205e04202d01e41040d40b40a, 0x2b323b1d21771290e70b008305f04302e01f41140e40c80a, 0x2b423c1d317812a0e80b108406004402f02041240f80c80b, 0x2b523d1d417912b0e90b208506104503002141380f80e80d, 0x2b623e1d517a12c0ea0b3086062046031022813812811810, 0x2b723f1d617b12d0eb0b408706304703241e41a417415414, 0x2b82401d717c12e0ec0b508806404803341f41b418416814, 0x2b92411d817d12f0ed0b608906504903442041c419816815, 0x2ba2421d917e1300ee0b708a06604a03542141d819818817, 0x2bb2431da17f1310ef0b808b06704b03642281d81c81b81a, 0x2bc2441db1801320f00b908c06804c03782282182081f81e, 0x2bd2451dc1811330f10ba08d06904d43242d429426424423, 0x2be2461dd1821340f20bb08e06a04e43342e42a427425823, 0x2bf2471de1831350f30bc08f06b04f43442f42b428825824, 0x2c02481df1841360f40bd09006c05043543042c828827826, 0x2c12491e01851370f50be09106d05143643182c82b82a829, 0x2c224a1e11861380f60bf09206e05243783183082f82e82d, 0x2c324b1e21871390f70c009306f053837836835834833832, 0x2c424c1e318813a0f80c109407044d44744243e43b439438, 0x2c524d1e418913b0f90c209507144e44844343f43c43a838, 0x2c624e1e518a13c0fa0c309607244f44944444043d83a839, 0x2c724f1e618b13d0fb0c409707345044a44544183d83c83b, 0x2c82501e718c13e0fc0c509807445144b44684184083f83e, 0x2c92511e818d13f0fd0c609907545244c846845844843842, 0x2ca2521e918e1400fe0c709a07645384c84b84a849848847, 0x2cb2531ea18f1410ff0c809b07785385285185084f84e84d, 0x2cc2541eb1901421000c909c47046946345e45a457455454, 0x2cd2551ec1911431010ca09d47146a46445f45b458456854, 0x2ce2561ed1921441020cb09e47246b46546045c459856855, 0x2cf2571ee1931451030cc09f47346c46646145d859858857, 0x2d02581ef1941461040cd0a047446d46746285d85c85b85a, 0x2d12591f01951471050ce0a147546e46886286186085f85e, 0x2d225a1f11961481060cf0a247646f868867866865864863, 0x2d325b1f21971491070d00a347786f86e86d86c86b86a869, 0x2d425c1f319814a1080d10a4877876875874873872871870, 0x2d525d1f419914b1090d249c49448d48748247e47b479478, 0x2d625e1f519a14c10a0d349d49548e48848347f47c47a878, 0x2d725f1f619b14d10b0d449e49648f48948448047d87a879, 0x2d82601f719c14e10c0d549f49749048a48548187d87c87b, 0x2d92611f819d14f10d0d64a049849148b48688188087f87e, 0x2da2621f919e15010e0d74a149949248c886885884883882, 0x2db2631fa19f15110f0d84a249a49388c88b88a889888887, 0x2dc2641fb1a01521100d94a349b89389289189088f88e88d, 0x2dd2651fc1a11531110da4a489b89a899898897896895894, 0x2de2661fd1a21541120db8a48a38a28a18a089f89e89d89c, 0x2df2671fe1a31551134d24c94c14ba4b44af4ab4a84a64a5, 0x2e02681ff1a41561144d34ca4c24bb4b54b04ac4a94a78a5, 0x2e12692001a51571154d44cb4c34bc4b64b14ad4aa8a78a6, 0x2e226a2011a61581164d54cc4c44bd4b74b24ae8aa8a98a8, 0x2e326b2021a71591174d64cd4c54be4b84b38ae8ad8ac8ab, 0x2e426c2031a815a1184d74ce4c64bf4b98b38b28b18b08af, 0x2e526d2041a915b1194d84cf4c74c08b98b88b78b68b58b4, 0x2e626e2051aa15c11a4d94d04c88c08bf8be8bd8bc8bb8ba, 0x2e726f2061ab15d11b4da4d18c88c78c68c58c48c38c28c1, 0x2e82702071ac15e11c4db8d18d08cf8ce8cd8cc8cb8ca8c9, 0x2e92712081ad15f11d8db8da8d98d88d78d68d58d48d38d2, 0x2ea2722091ae1605135095004f84f14eb4e64e24df4dd4dc, 0x2eb27320a1af16151450a5014f94f24ec4e74e34e04de8dc, 0x2ec27420b1b016251550b5024fa4f34ed4e84e44e18de8dd, 0x2ed27520c1b116351650c5034fb4f44ee4e94e58e18e08df, 0x2ee27620d1b216451750d5044fc4f54ef4ea8e58e48e38e2, 0x2ef27720e1b316551850e5054fd4f64f08ea8e98e88e78e6, 0x2f027820f1b416651950f5064fe4f78f08ef8ee8ed8ec8eb, 0x2f12792101b516751a5105074ff8f78f68f58f48f38f28f1, 0x2f227a2111b616851b5115088ff8fe8fd8fc8fb8fa8f98f8, 0x2f327b2121b716951c512908907906905904903902901900, 0x2f427c2131b816a51d91291191090f90e90d90c90b90a909, 0x2f527d2141b916b91d91c91b91a919918917916915914913, 0x2f627e2151ba56055554b54253a53352d52852452151f51e, 0x2f727f2161bb56155654c54353b53452e52952552252091e, 0x2f82802171bc56255754d54453c53552f52a52652392091f, 0x2f92812181bd56355854e54553d53653052b527923922921, 0x2fa2822191be56455954f54653e53753152c927926925924, 0x2fb28321a1bf56555a55054753f53853292c92b92a929928, 0x2fc28421b1c056655b55154854053993293193092f92e92d, 0x2fd28521c1c156755c552549541939938937936935934933, 0x2fe28621d1c256855d55354a94194093f93e93d93c93b93a, 0x2ff28721e1c356955e55494a949948947946945944943942, 0x30028821f1c456a55f95495395295195094f94e94d94c94b, 0x3012892201c556b95f95e95d95c95b95a959958957956955, 0x30228a2211c696b96a969968967966965964963962961960, 0x30328b2225ba5ae5a359959058858157b57657256f56d56c, 0x30428c2235bb5af5a459a59158958257c57757357056e96c, 0x30528d2245bc5b05a559b59258a58357d57857457196e96d, 0x30628e2255bd5b15a659c59358b58457e57957597197096f, 0x30728f2265be5b25a759d59458c58557f57a975974973972, 0x3082902275bf5b35a859e59558d58658097a979978977976, 0x3092912285c05b45a959f59658e58798097f97e97d97c97b, 0x30a2922295c15b55aa5a059758f987986985984983982981, 0x30b29322a5c25b65ab5a159898f98e98d98c98b98a989988, 0x30c29422b5c35b75ac5a2998997996995994993992991990, 0x30d29522c5c45b85ad9a29a19a099f99e99d99c99b99a999, 0x30e29622d5c55b99ad9ac9ab9aa9a99a89a79a69a59a49a3, 0x30f29722e5c69b99b89b79b69b59b49b39b29b19b09af9ae, 0x31029822f9c69c59c49c39c29c19c09bf9be9bd9bc9bb9ba, 0x3112996226156095fe5f45eb5e35dc5d65d15cd5ca5c85c7, 0x31229a62361660a5ff5f55ec5e45dd5d75d25ce5cb5c99c7, 0x31329b62461760b6005f65ed5e55de5d85d35cf5cc9c99c8, 0x31429c62561860c6015f75ee5e65df5d95d45d09cc9cb9ca, 0x31529d62661960d6025f85ef5e75e05da5d59d09cf9ce9cd, 0x31629e62761a60e6035f95f05e85e15db9d59d49d39d29d1, 0x31729f62861b60f6045fa5f15e95e29db9da9d99d89d79d6, 0x3182a062961c6106055fb5f25ea9e29e19e09df9de9dd9dc, 0x3192a162a61d6116065fc5f39ea9e99e89e79e69e59e49e3, 0x31a2a262b61e6126075fd9f39f29f19f09ef9ee9ed9ec9eb, 0x31b2a362c61f6136089fd9fc9fb9fa9f99f89f79f69f59f4, 0x31c2a462d620614a08a07a06a05a04a03a02a01a009ff9fe, 0x31d2a562e621a14a13a12a11a10a0fa0ea0da0ca0ba0aa09, 0x31e2a662fa21a20a1fa1ea1da1ca1ba1aa19a18a17a16a15, 0x31f2a7a2fa2ea2da2ca2ba2aa29a28a27a26a25a24a23a22, 0x32069968b67e67266765d65464c64563f63a636633631630, 0x32169a68c67f67366865e65564d64664063b637634632a30, 0x32269b68d68067466965f65664e64764163c638635a32a31, 0x32369c68e68167566a66065764f64864263d639a35a34a33, 0x32469d68f68267666b66165865064964363ea39a38a37a36, 0x32569e69068367766c66265965164a644a3ea3da3ca3ba3a, 0x32669f69168467866d66365a65264ba44a43a42a41a40a3f, 0x3276a069268567966e66465b653a4ba4aa49a48a47a46a45, 0x3286a169368667a66f66565ca53a52a51a50a4fa4ea4da4c, 0x3296a269468767b670666a5ca5ba5aa59a58a57a56a55a54, 0x32a6a369568867c671a66a65a64a63a62a61a60a5fa5ea5d, 0x32b6a469668967da71a70a6fa6ea6da6ca6ba6aa69a68a67, 0x32c6a569768aa7da7ca7ba7aa79a78a77a76a75a74a73a72, 0x32d6a6698a8aa89a88a87a86a85a84a83a82a81a80a7fa7e, 0x32e6a7a98a97a96a95a94a93a92a91a90a8fa8ea8da8ca8b, 0x32faa7aa6aa5aa4aa3aa2aa1aa0a9fa9ea9da9ca9ba9aa99, 0x7207117036f66ea6df6d56cc6c46bd6b76b26ae6ab6a96a8, 0x7217127046f76eb6e06d66cd6c56be6b86b36af6ac6aaaa8, 0x7227137056f86ec6e16d76ce6c66bf6b96b46b06adaaaaa9, 0x7237147066f96ed6e26d86cf6c76c06ba6b56b1aadaacaab, 0x7247157076fa6ee6e36d96d06c86c16bb6b6ab1ab0aafaae, 0x7257167086fb6ef6e46da6d16c96c26bcab6ab5ab4ab3ab2, 0x7267177096fc6f06e56db6d26ca6c3abcabbabaab9ab8ab7, 0x72771870a6fd6f16e66dc6d36cbac3ac2ac1ac0abfabeabd, 0x72871970b6fe6f26e76dd6d4acbacaac9ac8ac7ac6ac5ac4, 0x72971a70c6ff6f36e86dead4ad3ad2ad1ad0acfaceacdacc, 0x72a71b70d7006f46e9adeaddadcadbadaad9ad8ad7ad6ad5, 0x72b71c70e7016f5ae9ae8ae7ae6ae5ae4ae3ae2ae1ae0adf, 0x72c71d70f702af5af4af3af2af1af0aefaeeaedaecaebaea, 0x72d71e710b02b01b00affafeafdafcafbafaaf9af8af7af6, 0x72e71fb10b0fb0eb0db0cb0bb0ab09b08b07b06b05b04b03, 0x72fb1fb1eb1db1cb1bb1ab19b18b17b16b15b14b13b12b11, 0xb2fb2eb2db2cb2bb2ab29b28b27b26b25b24b23b22b21b20]
+
+def popWord : List Nat → List (List Nat) → Option (Nat × List Nat × List (List Nat))
+  | w :: ws, blks => some (w, ws, blks)
+  | [], (w :: ws) :: blks => some (w, ws, blks)
+  | [], [] :: _ => none
+  | [], [] => none
+
+def curIsEmpty : List Nat → List (List Nat) → Bool
+  | [], [] => true
+  | _, _ => false
+
+noncomputable def popSegChain (fuel : Nat) (acc0 : Nat) (ws0 : List Nat) (blks0 : List (List Nat)) :
+    Option (Nat × List Nat × List (List Nat)) :=
+  @Nat.rec (fun _ => Nat → List Nat → List (List Nat) → Option (Nat × List Nat × List (List Nat)))
+    (fun _ _ _ => none)
+    (fun _ ih acc ws blks =>
+      match popWord ws blks with
+      | none => none
+      | some (sw, ws1, blks1) =>
+          forceNat (sw >>> 16) fun segVal =>
+          forceNat (((sw >>> 2) &&& 0x3fff) <<< 4) fun shBits =>
+          forceNat (acc + (segVal <<< shBits)) fun acc' =>
+          match Nat.beq (sw &&& 1) 0 with
+          | true => some (acc', ws1, blks1)
+          | false => ih acc' ws1 blks1)
+    fuel acc0 ws0 blks0
+
+@[inline] noncomputable def popFastVec (ws : List Nat) (blks : List (List Nat)) :
+    Option (Nat × List Nat × List (List Nat)) :=
+  match popWord ws blks with
+  | none => none
+  | some (sw, ws1, blks1) =>
+      match Nat.beq (sw &&& 3) 0 with
+      | true =>
+          forceNat (sw >>> 2) fun v => some (v, ws1, blks1)
+      | false =>
+          forceNat ((sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4)) fun v0 =>
+          match Nat.beq (sw &&& 1) 0 with
+          | true => some (v0, ws1, blks1)
+          | false => popSegChain 128 v0 ws1 blks1
+
+@[inline] noncomputable def popOptFastVec (pm bit : Nat) (ws : List Nat) (blks : List (List Nat)) :
+    Option (Nat × List Nat × List (List Nat)) :=
+  match Nat.beq ((pm >>> bit) &&& 1) 1 with
+  | false => some (0, ws, blks)
+  | true => popFastVec ws blks
+
+inductive SimdTreeCont where
+  | popShared  : Nat → SimdTreeCont
+  | branchBlue : Nat → Nat → Nat → Nat → SimdTreeCont
+
+inductive SimdChunkState where
+  | waiting : Nat → Nat → Nat → Nat → Nat → Nat → SimdChunkState
+  | active  : Nat → Nat → Nat → Nat → Nat → Nat → List SimdTreeCont → Nat → Nat → Nat → Nat → SimdChunkState
+
+noncomputable def unwindSharedSimd (sharedTrie : NatTrie) (todo : List SimdTreeCont) (shIdx : Nat) :
+    Option (Nat × Option (Nat × Nat × Nat × Nat × List SimdTreeCont)) :=
+  @List.rec SimdTreeCont
+    (fun _ => Nat → Option (Nat × Option (Nat × Nat × Nat × Nat × List SimdTreeCont)))
+    (fun sh => some (sh, none))
+    (fun hd tl ih sh =>
+      match hd with
+      | .branchBlue rM bM mR mB => some (sh, some (rM, bM, mR, mB, tl))
+      | .popShared gPack =>
+          match trieGet sharedTrie sh with
+          | none => none
+          | some shPack =>
+              match Nat.beq shPack gPack with
+              | false => none
+              | true => forceNat (sh + 1) fun sh' => ih sh')
+    todo shIdx
+
+@[inline] noncomputable def finishLeafSimd (sharedTrie : NatTrie) (nextP remP : Nat)
+    (todo : List SimdTreeCont) (shIdx nL accR accB : Nat) : Option SimdChunkState :=
+  match unwindSharedSimd sharedTrie todo shIdx with
+  | none => none
+  | some (shIdx', none) => some (.waiting nextP remP shIdx' nL accR accB)
+  | some (shIdx', some (rM', bM', mR', mB', todo')) =>
+      some (.active nextP remP rM' bM' mR' mB' todo' shIdx' nL accR accB)
+
+noncomputable def stepActiveSimd (N maxPairRk : Nat) (sharedTrie nextTrie : NatTrie)
+    (nextP remP rMask bMask matR matB : Nat) (todo : List SimdTreeCont)
+    (shIdx nL accR accB : Nat) (w : Nat) : Option SimdChunkState :=
+  forceNat (w &&& 15) fun tag =>
+  match Nat.beq tag 0 with
+  | true =>
+      forceNat (w >>> 4) fun prk =>
+      match natBlt prk maxPairRk with
+      | false => none
+      | true =>
+          match trieGet pairSymTrie18 prk with
+          | none => none
+          | some symBit =>
+              forceNat (1 <<< prk) fun pBit =>
+              match Nat.beq ((rMask ||| bMask) &&& pBit) 0 with
+              | false => none
+              | true =>
+                  forceNat (rMask ||| pBit) fun rMaskR =>
+                  forceNat (bMask ||| pBit) fun bMaskB =>
+                  forceNat (matR ||| symBit) fun matRR =>
+                  forceNat (matB ||| symBit) fun matBB =>
+                  some (.active nextP remP rMaskR bMask matRR matB
+                    (.branchBlue rMask bMaskB matR matBB :: todo) shIdx nL accR accB)
+  | false =>
+  match Nat.beq tag 1 with
+  | true =>
+      match Nat.beq w 1 with
+      | false => none
+      | true =>
+          forceNat (nL + 1) fun nL' =>
+          forceNat ((accR <<< 160) ||| rMask) fun accR' =>
+          forceNat ((accB <<< 160) ||| bMask) fun accB' =>
+          finishLeafSimd sharedTrie nextP remP todo shIdx nL' accR' accB'
+  | false =>
+  match Nat.beq tag 5 with
+  | true =>
+      forceNat ((w >>> 4) &&& 1) fun sw =>
+      forceNat ((w >>> 5) &&& 0xfffff) fun srk =>
+      forceNat (w >>> 25) fun permPack =>
+      match natBlt srk shIdx with
+      | false => none
+      | true =>
+          match trieGet sharedTrie srk with
+          | none => none
+          | some target =>
+              match checkSubIsoJoint N maxPairRk matR matB target sw permPack with
+              | false => none
+              | true => finishLeafSimd sharedTrie nextP remP todo shIdx nL accR accB
+  | false =>
+  match Nat.beq tag 6 with
+  | true =>
+      match Nat.beq w 6 with
+      | false => none
+      | true =>
+          forceNat (rMask ||| (bMask <<< 153)) fun gPack =>
+          some (.active nextP remP rMask bMask matR matB (.popShared gPack :: todo) shIdx nL accR accB)
+  | false =>
+  match Nat.beq tag 2 with
+  | true =>
+      forceNat ((w >>> 4) &&& 1) fun sw =>
+      forceNat ((w >>> 5) &&& 65535) fun tIdx =>
+      forceNat (w >>> 21) fun permPack =>
+      match trieGet nextTrie tIdx with
+      | none => none
+      | some target =>
+          match checkSubIsoJoint N maxPairRk matR matB target sw permPack with
+          | false => none
+          | true => finishLeafSimd sharedTrie nextP remP todo shIdx nL accR accB
+  | false =>
+  match Nat.beq tag 3 with
+  | true =>
+      forceNat (w >>> 4) fun pentPack =>
+      match checkPentagon17Word N rMask bMask pentPack with
+      | false => none
+      | true => finishLeafSimd sharedTrie nextP remP todo shIdx nL accR accB
+  | false => none
+
+noncomputable def stepChunkSimd (N parPairCap maxPairRk : Nat)
+    (parTrie sharedTrie nextTrie : NatTrie) (w : Nat) (st : SimdChunkState) : Option SimdChunkState :=
+  match st with
+  | .active nextP remP rM bM mR mB todo shIdx nL accR accB =>
+      stepActiveSimd N maxPairRk sharedTrie nextTrie nextP remP rM bM mR mB todo shIdx nL accR accB w
+  | .waiting pIdx remP shIdx nL accR accB =>
+      Nat.casesOn remP
+        none
+        (fun rem' =>
+          match trieGet parTrie pIdx with
+          | none => none
+          | some pPack =>
+              forceNat (gRMask18 pPack) fun rM =>
+              forceNat (gBMask18 pPack) fun bM =>
+              match Nat.beq (pPack >>> 306) 0 &&
+                    Nat.beq (rM >>> parPairCap) 0 &&
+                    Nat.beq (bM >>> parPairCap) 0 &&
+                    Nat.beq (rM &&& bM) 0 with
+              | false => none
+              | true =>
+                  forceNat (buildSymMat parPairCap rM) fun mR =>
+                  forceNat (buildSymMat parPairCap bM) fun mB =>
+                  forceNat (pIdx + 1) fun nextP =>
+                  stepActiveSimd N maxPairRk sharedTrie nextTrie nextP rem' rM bM mR mB [] shIdx nL accR accB w)
+
+noncomputable def ones16Loop (k0 : Nat) : Nat :=
+  @Nat.rec (fun _ => Nat) 0
+    (fun m ih => forceNat (ih + (1 <<< (16 * m))) fun r => r)
+    k0
+
+noncomputable def repeatMask2Pow (base span : Nat) : Nat → Nat
+  | 0 => base
+  | d + 1 =>
+      let half := repeatMask2Pow base span d
+      forceNat (half ||| (half <<< (span <<< d))) fun r => r
+
+structure BflyMasks where
+  (is10 : Bool)
+  (m0 m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12 : Nat)
+
+noncomputable def makeBflyMasks (K : Nat) : BflyMasks :=
+  match Nat.ble K 1024 with
+  | true =>
+      ⟨true,
+       repeatMask2Pow ((1 <<< 16) - 1) 160 10,
+       repeatMask2Pow ((1 <<< 32) - 1) 320 9,
+       repeatMask2Pow ((1 <<< 64) - 1) 640 8,
+       repeatMask2Pow ((1 <<< 128) - 1) 1280 7,
+       repeatMask2Pow ((1 <<< 256) - 1) 2560 6,
+       repeatMask2Pow ((1 <<< 512) - 1) 5120 5,
+       repeatMask2Pow ((1 <<< 1024) - 1) 10240 4,
+       repeatMask2Pow ((1 <<< 2048) - 1) 20480 3,
+       repeatMask2Pow ((1 <<< 4096) - 1) 40960 2,
+       repeatMask2Pow ((1 <<< 8192) - 1) 81920 1,
+       (1 <<< 16384) - 1,
+       0, 0⟩
+  | false =>
+      ⟨false,
+       repeatMask2Pow ((1 <<< 16) - 1) 160 12,
+       repeatMask2Pow ((1 <<< 32) - 1) 320 11,
+       repeatMask2Pow ((1 <<< 64) - 1) 640 10,
+       repeatMask2Pow ((1 <<< 128) - 1) 1280 9,
+       repeatMask2Pow ((1 <<< 256) - 1) 2560 8,
+       repeatMask2Pow ((1 <<< 512) - 1) 5120 7,
+       repeatMask2Pow ((1 <<< 1024) - 1) 10240 6,
+       repeatMask2Pow ((1 <<< 2048) - 1) 20480 5,
+       repeatMask2Pow ((1 <<< 4096) - 1) 40960 4,
+       repeatMask2Pow ((1 <<< 8192) - 1) 81920 3,
+       repeatMask2Pow ((1 <<< 16384) - 1) 163840 2,
+       repeatMask2Pow ((1 <<< 32768) - 1) 327680 1,
+       (1 <<< 65536) - 1⟩
+
+@[noinline] noncomputable def withBflyMasks {β : Type} (K : Nat) (k : BflyMasks → β) : β :=
+  @BflyMasks.casesOn (fun _ => β) (makeBflyMasks K)
+    fun is10 m0 m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12 =>
+      forceNat m0 fun v0 => forceNat m1 fun v1 => forceNat m2 fun v2 => forceNat m3 fun v3 =>
+      forceNat m4 fun v4 => forceNat m5 fun v5 => forceNat m6 fun v6 => forceNat m7 fun v7 =>
+      forceNat m8 fun v8 => forceNat m9 fun v9 => forceNat m10 fun v10 => forceNat m11 fun v11 =>
+      forceNat m12 fun v12 =>
+      k ⟨is10, v0, v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12⟩
+
+noncomputable def compress160To16 (bm : BflyMasks) (maxPairRk sh acc : Nat) : Nat :=
+  match Nat.ble maxPairRk sh with
+  | true => 0
+  | false =>
+      @BflyMasks.casesOn (fun _ => Nat) bm
+        fun is10 m0 m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12 =>
+          forceNat ((acc >>> sh) &&& m0) fun x0 =>
+          forceNat ((x0 ||| (x0 >>> 144)) &&& m1) fun x1 =>
+          forceNat ((x1 ||| (x1 >>> 288)) &&& m2) fun x2 =>
+          forceNat ((x2 ||| (x2 >>> 576)) &&& m3) fun x3 =>
+          forceNat ((x3 ||| (x3 >>> 1152)) &&& m4) fun x4 =>
+          forceNat ((x4 ||| (x4 >>> 2304)) &&& m5) fun x5 =>
+          forceNat ((x5 ||| (x5 >>> 4608)) &&& m6) fun x6 =>
+          forceNat ((x6 ||| (x6 >>> 9216)) &&& m7) fun x7 =>
+          forceNat ((x7 ||| (x7 >>> 18432)) &&& m8) fun x8 =>
+          forceNat ((x8 ||| (x8 >>> 36864)) &&& m9) fun x9 =>
+          match is10 with
+          | true => (x9 ||| (x9 >>> 73728)) &&& m10
+          | false =>
+              forceNat ((x9 ||| (x9 >>> 73728)) &&& m10) fun x10 =>
+              forceNat ((x10 ||| (x10 >>> 147456)) &&& m11) fun x11 =>
+              (x11 ||| (x11 >>> 294912)) &&& m12
+
+inductive AvailQ where
+  | zero : AvailQ
+  | leaf : Nat → AvailQ
+  | node : AvailQ → AvailQ → AvailQ → AvailQ → AvailQ
+
+@[inline] noncomputable def apick4 (idx2 : Nat) (c0 c1 c2 c3 : AvailQ) : AvailQ :=
+  @Bool.casesOn (fun _ => AvailQ) (Nat.beq (idx2 &&& 2) 0)
+    (@Bool.casesOn (fun _ => AvailQ) (Nat.beq (idx2 &&& 1) 0) c3 c2)
+    (@Bool.casesOn (fun _ => AvailQ) (Nat.beq (idx2 &&& 1) 0) c1 c0)
+
+noncomputable def availAt256 (aq : AvailQ) (e : Nat) : Nat :=
+  match aq with
+  | .node a0 a1 a2 a3 =>
+      match apick4 (e >>> 6) a0 a1 a2 a3 with
+      | .node b0 b1 b2 b3 =>
+          match apick4 (e >>> 4) b0 b1 b2 b3 with
+          | .node c0 c1 c2 c3 =>
+              match apick4 (e >>> 2) c0 c1 c2 c3 with
+              | .node d0 d1 d2 d3 =>
+                  match apick4 e d0 d1 d2 d3 with
+                  | .leaf v => v
+                  | _ => 0
+              | _ => 0
+          | _ => 0
+      | _ => 0
+  | _ => 0
+
+noncomputable def buildAvail16 (onesK pC : Nat) : AvailQ :=
+  match Nat.beq pC 0 with
+  | true => .zero
+  | false =>
+      forceNat (pC &&& onesK) fun a0 =>
+      forceNat ((pC >>> 1) &&& onesK) fun a1 =>
+      forceNat ((pC >>> 2) &&& onesK) fun a2 =>
+      forceNat ((pC >>> 3) &&& onesK) fun a3 =>
+      forceNat ((pC >>> 4) &&& onesK) fun a4 =>
+      forceNat ((pC >>> 5) &&& onesK) fun a5 =>
+      forceNat ((pC >>> 6) &&& onesK) fun a6 =>
+      forceNat ((pC >>> 7) &&& onesK) fun a7 =>
+      forceNat ((pC >>> 8) &&& onesK) fun a8 =>
+      forceNat ((pC >>> 9) &&& onesK) fun a9 =>
+      forceNat ((pC >>> 10) &&& onesK) fun aa =>
+      forceNat ((pC >>> 11) &&& onesK) fun ab =>
+      forceNat ((pC >>> 12) &&& onesK) fun ac =>
+      forceNat ((pC >>> 13) &&& onesK) fun ad =>
+      forceNat ((pC >>> 14) &&& onesK) fun ae =>
+      forceNat ((pC >>> 15) &&& onesK) fun af =>
+      .node (.node (.leaf a0) (.leaf a1) (.leaf a2) (.leaf a3))
+            (.node (.leaf a4) (.leaf a5) (.leaf a6) (.leaf a7))
+            (.node (.leaf a8) (.leaf a9) (.leaf aa) (.leaf ab))
+            (.node (.leaf ac) (.leaf ad) (.leaf ae) (.leaf af))
+
+@[noinline] noncomputable def forceAvailQ {β : Type} (aq : AvailQ) (k : AvailQ → β) : β :=
+  match aq with
+  | .zero => k .zero
+  | .leaf v => k (.leaf v)
+  | .node c0 c1 c2 c3 => k (.node c0 c1 c2 c3)
+
+noncomputable def withAvail256 {β : Type} (bm : BflyMasks) (onesK maxPairRk acc : Nat) (k : AvailQ → β) : β :=
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 0 acc)) fun h0 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 16 acc)) fun h1 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 32 acc)) fun h2 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 48 acc)) fun h3 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 64 acc)) fun h4 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 80 acc)) fun h5 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 96 acc)) fun h6 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 112 acc)) fun h7 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 128 acc)) fun h8 =>
+  forceAvailQ (buildAvail16 onesK (compress160To16 bm maxPairRk 144 acc)) fun h9 =>
+  k (.node (.node h0 h1 h2 h3) (.node h4 h5 h6 h7) (.node h8 h9 .zero .zero) .zero)
+
+inductive TriSimdRec where
+  | zero    : TriSimdRec
+  | fixedR  : Nat → TriSimdRec
+  | fixedB  : Nat → TriSimdRec
+  | fixedRB : Nat → Nat → TriSimdRec
+  | full    : Nat → Nat → Nat → Nat → Nat → Nat → Nat → Nat → TriSimdRec
+
+inductive QTab where
+  | zero : QTab
+  | leaf : TriSimdRec → QTab
+  | node : QTab → QTab → QTab → QTab → QTab
+
+@[inline] noncomputable def qpick4 (idx2 : Nat) (c0 c1 c2 c3 : QTab) : QTab :=
+  @Bool.casesOn (fun _ => QTab) (Nat.beq (idx2 &&& 2) 0)
+    (@Bool.casesOn (fun _ => QTab) (Nat.beq (idx2 &&& 1) 0) c3 c2)
+    (@Bool.casesOn (fun _ => QTab) (Nat.beq (idx2 &&& 1) 0) c1 c0)
+
+noncomputable def qtabAt1024 (qt : QTab) (rk : Nat) : TriSimdRec :=
+  match qt with
+  | .node a0 a1 a2 a3 =>
+      match qpick4 (rk >>> 8) a0 a1 a2 a3 with
+      | .node b0 b1 b2 b3 =>
+          match qpick4 (rk >>> 6) b0 b1 b2 b3 with
+          | .node c0 c1 c2 c3 =>
+              match qpick4 (rk >>> 4) c0 c1 c2 c3 with
+              | .node d0 d1 d2 d3 =>
+                  match qpick4 (rk >>> 2) d0 d1 d2 d3 with
+                  | .node e0 e1 e2 e3 =>
+                      match qpick4 rk e0 e1 e2 e3 with
+                      | .leaf v => v
+                      | _ => .zero
+                  | _ => .zero
+              | _ => .zero
+          | _ => .zero
+      | _ => .zero
+  | _ => .zero
+
+@[inline] noncomputable def nzSupport (onesK low15K v : Nat) : Nat :=
+  ((v + low15K) >>> 15) &&& onesK
+
+noncomputable def checkNz2 (onesK low15K v av1 av2 : Nat) : Bool :=
+  match Nat.beq v 0 with
+  | true => true
+  | false =>
+      forceNat (nzSupport onesK low15K v) fun nz =>
+      Nat.beq (nz &&& av1 &&& av2) nz
+
+noncomputable def checkNz3 (onesK low15K v av0 av1 av2 : Nat) : Bool :=
+  match Nat.beq v 0 with
+  | true => true
+  | false =>
+      forceNat (nzSupport onesK low15K v) fun nz =>
+      Nat.beq (nz &&& av0 &&& av1 &&& av2) nz
+
+noncomputable def evalWildSlot (onesK hiK low15K pm e0 e1 e2 nRem' fTot actE' : Nat)
+    (avR avB : AvailQ) (ws0 : List Nat) (blks0 : List (List Nat)) :
+    Option (QTab × Nat × Nat × Nat × List Nat × List (List Nat)) :=
+  match popOptFastVec pm 0 ws0 blks0 with
+  | none => none
+  | some (wFR, ws1, b1) =>
+  match popOptFastVec pm 1 ws1 b1 with
+  | none => none
+  | some (wFB, ws2, b2) =>
+  match popOptFastVec pm 2 ws2 b2 with
+  | none => none
+  | some (yR0, ws3, b3) =>
+  match popOptFastVec pm 3 ws3 b3 with
+  | none => none
+  | some (yB0, ws4, b4) =>
+  match popOptFastVec pm 4 ws4 b4 with
+  | none => none
+  | some (yR1, ws5, b5) =>
+  match popOptFastVec pm 5 ws5 b5 with
+  | none => none
+  | some (yB1, ws6, b6) =>
+  match popOptFastVec pm 6 ws6 b6 with
+  | none => none
+  | some (yR2, ws7, b7) =>
+  match popOptFastVec pm 7 ws7 b7 with
+  | none => none
+  | some (yB2, ws8, b8) =>
+      forceNat (wFR + yR0) fun tR1 =>
+      forceNat (tR1 + yR1) fun tR2 =>
+      forceNat (tR2 + yR2) fun totR =>
+      forceNat (wFB + yB0) fun tB1 =>
+      forceNat (tB1 + yB1) fun tB2 =>
+      forceNat (tB2 + yB2) fun totB =>
+      forceNat (fTot + wFR) fun fTot1 =>
+      forceNat (fTot1 + wFB) fun fTot' =>
+      match Nat.beq ((wFR ||| wFB ||| yR0 ||| yB0 ||| yR1 ||| yB1 ||| yR2 ||| yB2 |||
+            tR1 ||| tR2 ||| totR ||| tB1 ||| tB2 ||| totB ||| fTot1 ||| fTot') &&& hiK) 0 with
+      | false => none
+      | true =>
+          forceNat (availAt256 avR e0) fun ar0 =>
+          forceNat (availAt256 avR e1) fun ar1 =>
+          forceNat (availAt256 avR e2) fun ar2 =>
+          forceNat (availAt256 avB e0) fun ab0 =>
+          forceNat (availAt256 avB e1) fun ab1 =>
+          forceNat (availAt256 avB e2) fun ab2 =>
+          match checkNz3 onesK low15K wFR ar0 ar1 ar2 &&
+                checkNz3 onesK low15K wFB ab0 ab1 ab2 &&
+                checkNz2 onesK low15K yR0 ar1 ar2 &&
+                checkNz2 onesK low15K yB0 ab1 ab2 &&
+                checkNz2 onesK low15K yR1 ar0 ar2 &&
+                checkNz2 onesK low15K yB1 ab0 ab2 &&
+                checkNz2 onesK low15K yR2 ar0 ar1 &&
+                checkNz2 onesK low15K yB2 ab0 ab1 with
+          | false => none
+          | true =>
+              some (.leaf (.full totR totB yR0 yB0 yR1 yB1 yR2 yB2), nRem', fTot', actE', ws8, b8)
+
+noncomputable def stepSlotQ (maxTriRk onesK hiK low15K : Nat) (avR avB : AvailQ)
+    (rk nRem fTot actE : Nat) (ws : List Nat) (blks : List (List Nat)) :
+    Option (QTab × Nat × Nat × Nat × List Nat × List (List Nat)) :=
+  match nRem with
+  | 0 => some (.zero, 0, fTot, actE, ws, blks)
+  | nRem' + 1 =>
+      match popWord ws blks with
+      | none => none
+      | some (hdr, ws0, blks0) =>
+          forceNat (hdr &&& 1023) fun nextRk =>
+          match Nat.beq rk nextRk with
+          | false => some (.zero, nRem, fTot, actE, hdr :: ws0, blks0)
+          | true =>
+              match natBlt nextRk maxTriRk with
+              | false => none
+              | true =>
+                  match trieGet triEdgesTrie18 nextRk with
+                  | none => none
+                  | some e24 =>
+                      forceNat (hdr >>> 10) fun pm =>
+                      forceNat (e24 &&& 255) fun e0 =>
+                      forceNat ((e24 >>> 8) &&& 255) fun e1 =>
+                      forceNat (e24 >>> 16) fun e2 =>
+                      forceNat (actE ||| (1 <<< e0) ||| (1 <<< e1) ||| (1 <<< e2)) fun actE' =>
+                      match Nat.beq pm 1 with
+                      | true =>
+                          match popFastVec ws0 blks0 with
+                          | none => none
+                          | some (wFR, ws1, blks1) =>
+                              forceNat (fTot + wFR) fun fTot' =>
+                              forceNat (nzSupport onesK low15K wFR) fun nzR =>
+                              match Nat.beq ((wFR ||| fTot') &&& hiK) 0 &&
+                                    Nat.beq (nzR &&& availAt256 avR e0 &&& availAt256 avR e1 &&& availAt256 avR e2) nzR with
+                              | false => none
+                              | true => some (.leaf (.fixedR wFR), nRem', fTot', actE', ws1, blks1)
+                      | false =>
+                      match Nat.beq pm 2 with
+                      | true =>
+                          match popFastVec ws0 blks0 with
+                          | none => none
+                          | some (wFB, ws1, blks1) =>
+                              forceNat (fTot + wFB) fun fTot' =>
+                              forceNat (nzSupport onesK low15K wFB) fun nzB =>
+                              match Nat.beq ((wFB ||| fTot') &&& hiK) 0 &&
+                                    Nat.beq (nzB &&& availAt256 avB e0 &&& availAt256 avB e1 &&& availAt256 avB e2) nzB with
+                              | false => none
+                              | true => some (.leaf (.fixedB wFB), nRem', fTot', actE', ws1, blks1)
+                      | false =>
+                      match Nat.beq pm 3 with
+                      | true =>
+                          match popFastVec ws0 blks0 with
+                          | none => none
+                          | some (wFR, ws1, blks1) =>
+                          match popFastVec ws1 blks1 with
+                          | none => none
+                          | some (wFB, ws2, blks2) =>
+                              forceNat (fTot + wFR) fun fTot1 =>
+                              forceNat (fTot1 + wFB) fun fTot' =>
+                              forceNat (nzSupport onesK low15K wFR) fun nzR =>
+                              forceNat (nzSupport onesK low15K wFB) fun nzB =>
+                              match Nat.beq ((wFR ||| wFB ||| fTot1 ||| fTot') &&& hiK) 0 &&
+                                    Nat.beq (nzR &&& availAt256 avR e0 &&& availAt256 avR e1 &&& availAt256 avR e2) nzR &&
+                                    Nat.beq (nzB &&& availAt256 avB e0 &&& availAt256 avB e1 &&& availAt256 avB e2) nzB with
+                              | false => none
+                              | true => some (.leaf (.fixedRB wFR wFB), nRem', fTot', actE', ws2, blks2)
+                      | false =>
+                      match natBlt 0 pm && natBlt pm 256 with
+                      | false => none
+                      | true =>
+                          evalWildSlot onesK hiK low15K pm e0 e1 e2 nRem' fTot actE' avR avB ws0 blks0
+
+@[inline] def mkQNode (c0 c1 c2 c3 : QTab) : QTab :=
+  match c0, c1, c2, c3 with
+  | .zero, .zero, .zero, .zero => .zero
+  | _, _, _, _ => .node c0 c1 c2 c3
+
+noncomputable def buildQTab (maxTriRk onesK hiK low15K : Nat) (avR avB : AvailQ)
+    (depth : Nat) (baseRk0 span0 nRem0 fTot0 actE0 : Nat) (wsInit : List Nat) (blksInit : List (List Nat)) :
+    Option (QTab × Nat × Nat × Nat × List Nat × List (List Nat)) :=
+  @Nat.rec
+    (fun _ => Nat → Nat → Nat → Nat → Nat → List Nat → List (List Nat) →
+      Option (QTab × Nat × Nat × Nat × List Nat × List (List Nat)))
+    (fun baseRk _ nRem fTot actE ws blks =>
+      stepSlotQ maxTriRk onesK hiK low15K avR avB baseRk nRem fTot actE ws blks)
+    (fun _ ih baseRk span nRem fTot actE ws blks =>
+      match nRem with
+      | 0 => some (.zero, 0, fTot, actE, ws, blks)
+      | _ =>
+          match popWord ws blks with
+          | none => none
+          | some (hdr, ws0, blks0) =>
+              let wsP := hdr :: ws0
+              match Nat.ble (baseRk + span) (hdr &&& 1023) with
+              | true => some (.zero, nRem, fTot, actE, wsP, blks0)
+              | false =>
+                  forceNat (span >>> 2) fun sub =>
+                  forceNat (baseRk + sub) fun b1 =>
+                  forceNat (b1 + sub) fun b2 =>
+                  forceNat (b2 + sub) fun b3 =>
+                  match ih baseRk sub nRem fTot actE wsP blks0 with
+                  | none => none
+                  | some (c0, n1, f1, e1, w1, bl1) =>
+                  match ih b1 sub n1 f1 e1 w1 bl1 with
+                  | none => none
+                  | some (c1, n2, f2, e2, w2, bl2) =>
+                  match ih b2 sub n2 f2 e2 w2 bl2 with
+                  | none => none
+                  | some (c2, n3, f3, e3, w3, bl3) =>
+                  match ih b3 sub n3 f3 e3 w3 bl3 with
+                  | none => none
+                  | some (c3, n4, f4, e4, w4, bl4) =>
+                  some (mkQNode c0 c1 c2 c3, n4, f4, e4, w4, bl4))
+    depth baseRk0 span0 nRem0 fTot0 actE0 wsInit blksInit
+
+noncomputable def sumEdgeIncGo (triTab : QTab) (rem incPack0 lR0 lB0 wR0 wB0 ovf0 : Nat) :
+    (Nat × Nat × Nat × Nat × Nat) :=
+  @Nat.rec (fun _ => Nat → Nat → Nat → Nat → Nat → Nat → (Nat × Nat × Nat × Nat × Nat))
+    (fun _ lR lB wR wB ovf => (lR, lB, wR, wB, ovf))
+    (fun _ ih incPack lR lB wR wB ovf =>
+      forceNat (incPack &&& 1023) fun rk =>
+      forceNat (incPack >>> 12) fun incPack' =>
+      match qtabAt1024 triTab rk with
+      | .zero => ih incPack' lR lB wR wB ovf
+      | .fixedR tR =>
+          forceNat (lR + tR) fun lR' =>
+          forceNat (ovf ||| lR') fun ovf' =>
+          ih incPack' lR' lB wR wB ovf'
+      | .fixedB tB =>
+          forceNat (lB + tB) fun lB' =>
+          forceNat (ovf ||| lB') fun ovf' =>
+          ih incPack' lR lB' wR wB ovf'
+      | .fixedRB tR tB =>
+          forceNat (lR + tR) fun lR' =>
+          forceNat (lB + tB) fun lB' =>
+          forceNat (ovf ||| lR' ||| lB') fun ovf' =>
+          ih incPack' lR' lB' wR wB ovf'
+      | .full tR tB yr0 yb0 yr1 yb1 yr2 yb2 =>
+          forceNat ((incPack >>> 10) &&& 3) fun slot =>
+          let yr := @Bool.casesOn (fun _ => Nat) (Nat.beq slot 0)
+            (@Bool.casesOn (fun _ => Nat) (Nat.beq slot 1) yr2 yr1) yr0
+          let yb := @Bool.casesOn (fun _ => Nat) (Nat.beq slot 0)
+            (@Bool.casesOn (fun _ => Nat) (Nat.beq slot 1) yb2 yb1) yb0
+          forceNat (lR + tR) fun lR' =>
+          forceNat (lB + tB) fun lB' =>
+          forceNat (wR + yr) fun wR' =>
+          forceNat (wB + yb) fun wB' =>
+          forceNat (ovf ||| lR' ||| lB' ||| wR' ||| wB') fun ovf' =>
+          ih incPack' lR' lB' wR' wB' ovf')
+    rem incPack0 lR0 lB0 wR0 wB0 ovf0
+
+@[inline] noncomputable def sumEdgeIncQ (triTab : QTab) (nm2 incPack0 : Nat) :
+    (Nat × Nat × Nat × Nat × Nat) :=
+  sumEdgeIncGo triTab nm2 incPack0 0 0 0 0 0
+
+noncomputable def loopEdgesQ (nm2 hiK ceilVec : Nat) (triTab : QTab)
+    (rem0 e0 actMask0 totVec0 : Nat) : Option Nat :=
+  @Nat.rec (fun _ => Nat → Nat → Nat → Option Nat)
+    (fun _ _ totVec => some totVec)
+    (fun _ ih e actMask totVec =>
+      forceNat (e + 1) fun e' =>
+      forceNat (actMask >>> 1) fun actMask' =>
+      match Nat.beq (actMask &&& 1) 0 with
+      | true =>
+          ih e' actMask' totVec
+      | false =>
+          match trieGet edgeIncTrie18 e with
+          | none => none
+          | some incPack =>
+              @Prod.casesOn Nat (Nat × Nat × Nat × Nat) (fun _ => Option Nat)
+                (sumEdgeIncQ triTab nm2 incPack) fun lR p1 =>
+              @Prod.casesOn Nat (Nat × Nat × Nat) (fun _ => Option Nat) p1 fun lB p2 =>
+              @Prod.casesOn Nat (Nat × Nat) (fun _ => Option Nat) p2 fun wR p3 =>
+              @Prod.casesOn Nat Nat (fun _ => Option Nat) p3 fun wB ovf =>
+              forceNat (totVec + wR) fun totVec' =>
+              match Nat.beq wR wB &&
+                    Nat.beq ((lR ||| lB ||| wR ||| ovf ||| totVec') &&& hiK) 0 &&
+                    Nat.beq ((ceilVec - lR) &&& hiK) hiK &&
+                    Nat.beq ((ceilVec - lB) &&& hiK) hiK with
+              | false => none
+              | true =>
+                  ih e' actMask' totVec')
+    rem0 e0 actMask0 totVec0
+
+noncomputable def checkObjectivesSimd (n12 k0 dV0 tV0 : Nat) : Bool :=
+  @Nat.rec (fun _ => Nat → Nat → Bool)
+    (fun dV tV => Nat.beq dV 0 && Nat.beq tV 0)
+    (fun _ ih dV tV =>
+      forceNat (dV &&& 65535) fun d =>
+      forceNat (tV &&& 65535) fun t =>
+      match natBlt 0 d && natBlt d 32768 && natBlt (n12 * d) (12 * t) with
+      | false => false
+      | true =>
+          forceNat (dV >>> 16) fun dV' =>
+          forceNat (tV >>> 16) fun tV' =>
+          ih dV' tV')
+    k0 dV0 tV0
+
+noncomputable def verifySingleBatchSimd (n12 N maxPairRk maxTriRk K accR accB : Nat)
+    (simdBlocks : List (List Nat)) : Bool :=
+  match Nat.beq K 0 with
+  | true => curIsEmpty [] simdBlocks
+  | false =>
+      match Nat.ble K 4096 with
+      | false => false
+      | true =>
+          match popWord [] simdBlocks with
+          | none => false
+          | some (nAct, ws1, blks1) =>
+              match popWord ws1 blks1 with
+              | none => false
+              | some (denomVec, ws0, blks0) =>
+                  forceNat (ones16Loop K) fun onesK =>
+                  forceNat (onesK <<< 15) fun hiK =>
+                  forceNat (onesK * 32767) fun low15K =>
+                  match Nat.beq (denomVec &&& hiK) 0 with
+                  | false => false
+                  | true =>
+                      forceNat (hiK + denomVec) fun ceilVec =>
+                      withBflyMasks K fun bm =>
+                      withAvail256 bm onesK maxPairRk accR fun avR =>
+                      withAvail256 bm onesK maxPairRk accB fun avB =>
+                      match buildQTab maxTriRk onesK hiK low15K avR avB 5 0 1024 nAct 0 0 ws0 blks0 with
+                      | none => false
+                      | some (triTab, nEnd, fTot, actE, wsAfter, blksAfter) =>
+                          match Nat.beq nEnd 0 && curIsEmpty wsAfter blksAfter with
+                          | false => false
+                          | true =>
+                              match loopEdgesQ (N - 2) hiK ceilVec triTab maxPairRk 0 actE fTot with
+                              | none => false
+                              | some totVec =>
+                                  checkObjectivesSimd n12 K denomVec totVec
+
+noncomputable def foldTreeThenSimd (step : Nat → SimdChunkState → Option SimdChunkState)
+    (finish : SimdChunkState → List (List Nat) → Bool) :
+    List (List Nat) → SimdChunkState → Bool :=
+  @List.rec (List Nat) (fun _ => SimdChunkState → Bool)
+    (fun st => finish st [])
+    (fun blk rest ih st =>
+      match blk with
+      | [] => finish st rest
+      | _ :: _ =>
+          Option.casesOn (foldStep18 step blk st)
+            false
+            ih)
+
+noncomputable def finishChunkSimd (n12 N maxPairRk maxTriRk endSh : Nat)
+    (st : SimdChunkState) (simdBlocks : List (List Nat)) : Bool :=
+  match st with
+  | .active _ _ _ _ _ _ _ _ _ _ _ => false
+  | .waiting _ remP shIdx nL accR accB =>
+      match Nat.beq remP 0 && Nat.beq shIdx endSh with
+      | false => false
+      | true =>
+          verifySingleBatchSimd n12 N maxPairRk maxTriRk nL accR accB simdBlocks
+
+noncomputable def verifyParentChunk18Simd (n startPar numPar startSh endSh : Nat)
+    (parTrie sharedTrie nextTrie : NatTrie)
+    (allBlocks : List (List Nat)) : Bool :=
+  match Nat.ble n 17 with
+  | false => false
+  | true =>
+      forceNat (n * (n + 1)) fun n12 =>
+      forceNat (n + 1) fun N =>
+      forceNat (choose2Fast n) fun parPairCap =>
+      forceNat (choose2Fast N) fun maxPairRk =>
+      forceNat (choose3Fast N) fun maxTriRk =>
+      foldTreeThenSimd
+        (stepChunkSimd N parPairCap maxPairRk parTrie sharedTrie nextTrie)
+        (finishChunkSimd n12 N maxPairRk maxTriRk endSh)
+        allBlocks
+        (.waiting startPar numPar startSh 0 0 0)
+
 end Erdos76.Lemma2Checker

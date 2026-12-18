@@ -189,6 +189,16 @@ lemma codeg_deleteEdges_pair {n : ℕ} (H : SimpleGraph (Fin n)) [DecidableRel H
       rw [hEq]
       simp [hzu, hzv]
 
+private lemma maxDegAfterAddLoop_zero (gPack eu ev best : ℕ) :
+    maxDegAfterAddLoop gPack eu ev 0 best = best := rfl
+
+private lemma maxDegAfterAddLoop_succ (gPack eu ev z best : ℕ) :
+    maxDegAfterAddLoop gPack eu ev (z + 1) best =
+      forceNat (natMax best (gDegAt gPack z +
+        (match Nat.beq z eu with | true => 1 | false => 0) +
+        (match Nat.beq z ev with | true => 1 | false => 0)))
+        (fun best' => maxDegAfterAddLoop gPack eu ev z best') := rfl
+
 lemma maxDegAfterAdd_le_of_codeg_le {n r parent newK eu ev bound : ℕ}
     (hn13 : n ≤ 13) (hnewK_n : newK ≤ n) (hk_le : gK parent ≤ newK)
     (hwf : checkPackedGraphWF r parent = true)
@@ -208,11 +218,11 @@ lemma maxDegAfterAdd_le_of_codeg_le {n r parent newK eu ev bound : ℕ}
   induction rem with
   | zero =>
     intro best _ hbest
-    unfold maxDegAfterAddLoop
+    rw [maxDegAfterAddLoop_zero]
     exact hbest
   | succ z ih =>
     intro best hz hbest
-    unfold maxDegAfterAddLoop
+    rw [maxDegAfterAddLoop_succ]
     rw [forceNat_eq, natMax_eq_max]
     refine ih _ (by omega) (max_le hbest ?_)
     let zf : Fin n := ⟨z, by omega⟩
@@ -246,19 +256,31 @@ end ActiveAndPermHelpers
 
 section CandidateStepSoundness
 
+private lemma checkPermBijectionLoop_zero (newK permPack seen : ℕ) :
+    checkPermBijectionLoop newK permPack 0 seen = Nat.beq seen ((1 <<< newK) - 1) := rfl
+
+private lemma checkPermBijectionLoop_succ (newK permPack i seen : ℕ) :
+    checkPermBijectionLoop newK permPack (i + 1) seen =
+      (forceNat (permAt permPack i) fun pi =>
+       match natBlt pi newK with
+       | true =>
+           forceNat (seen ||| (1 <<< pi)) fun seen' =>
+           checkPermBijectionLoop newK permPack i seen'
+       | false => false) := rfl
+
 lemma checkPermBijectionLoop_spec {newK permPack rem seen : ℕ}
     (hok : checkPermBijectionLoop newK permPack rem seen = true) :
     (∀ i < rem, permAt permPack i < newK) ∧
     (∀ j < newK, seen.testBit j = true ∨ ∃ i < rem, permAt permPack i = j) := by
   induction rem generalizing seen with
   | zero =>
-    unfold checkPermBijectionLoop at hok
+    rw [checkPermBijectionLoop_zero] at hok
     have hseen : seen = (1 <<< newK) - 1 := Nat.eq_of_beq_eq_true hok
     refine ⟨fun _ h ↦ by omega, fun j hj ↦ Or.inl ?_⟩
     rw [hseen, Nat.shiftLeft_eq, Nat.one_mul, Nat.testBit_two_pow_sub_one]
     exact decide_eq_true hj
   | succ i ih =>
-    unfold checkPermBijectionLoop at hok
+    rw [checkPermBijectionLoop_succ] at hok
     rw [forceNat_eq] at hok
     set pi := permAt permPack i
     cases hlt_b : natBlt pi newK with
@@ -305,6 +327,16 @@ theorem checkPermBijection_sound {n newK permPack : ℕ}
   change (f ⟨i, lt_of_lt_of_le hi hkn⟩).1 = permAt permPack i
   dsimp [f]; simp only [hi, ↓reduceDIte]
 
+private lemma checkTargetEdgesMappedPack_succ (origPlusMask permPack rem ep : ℕ) :
+    checkTargetEdgesMappedPack origPlusMask permPack (rem + 1) ep =
+      (forceNat (permAt permPack (ep &&& 15)) fun pi =>
+       forceNat (permAt permPack ((ep >>> 4) &&& 15)) fun pj =>
+       match Nat.beq ((origPlusMask >>> pairRank pi pj) &&& 1) 1 with
+       | true =>
+           forceNat (ep >>> 8) fun ep' =>
+           checkTargetEdgesMappedPack origPlusMask permPack rem ep'
+       | false => false) := rfl
+
 lemma checkTargetEdgesMappedPack_sound {origPlusMask permPack rem ep : ℕ}
     (hok : checkTargetEdgesMappedPack origPlusMask permPack rem ep = true) :
     ∀ p ∈ unpackEdgeList rem ep,
@@ -313,7 +345,7 @@ lemma checkTargetEdgesMappedPack_sound {origPlusMask permPack rem ep : ℕ}
   | zero =>
     intro p hp; simp [unpackEdgeList] at hp
   | succ r ih =>
-    unfold checkTargetEdgesMappedPack at hok
+    rw [checkTargetEdgesMappedPack_succ] at hok
     simp only [forceNat_eq] at hok
     cases hbit : Nat.beq
         ((origPlusMask >>> pairRank (permAt permPack (ep &&& 15))
@@ -536,6 +568,35 @@ end CandidateStepSoundness
 
 section CandidateLoopExtraction
 
+private lemma loopInternalV_succ (maxK maxD : ℕ) (nextLayer : NatTrie)
+    (parent k u vRem v : ℕ) (s : List ℕ) :
+    loopInternalV maxK maxD nextLayer parent k u (vRem + 1) v s =
+      (forceNat (v + 1) fun v1 =>
+       match gIsMissingOrd parent u v with
+       | true => loopInternalV maxK maxD nextLayer parent k u vRem v1 s
+       | false =>
+           match verifyOneCandidateStep maxK maxD nextLayer parent k u v s with
+           | none => none
+           | some s' => loopInternalV maxK maxD nextLayer parent k u vRem v1 s') := rfl
+
+private lemma loopInternalU_succ (maxK maxD : ℕ) (nextLayer : NatTrie)
+    (parent k uRem u : ℕ) (s : List ℕ) :
+    loopInternalU maxK maxD nextLayer parent k (uRem + 1) u s =
+      (forceNat (u + 1) fun u1 =>
+       forceNat (k - u1) fun vf =>
+       match loopInternalV maxK maxD nextLayer parent k u vf u1 s with
+       | none => none
+       | some s' => loopInternalU maxK maxD nextLayer parent k uRem u1 s') := rfl
+
+private lemma loopOneIsoCandidates_succ (maxK maxD : ℕ) (nextLayer : NatTrie)
+    (parent k k1 uRem u : ℕ) (s : List ℕ) :
+    loopOneIsoCandidates maxK maxD nextLayer parent k k1 (uRem + 1) u s =
+      (match verifyOneCandidateStep maxK maxD nextLayer parent k1 u k s with
+       | none => none
+       | some s' =>
+           forceNat (u + 1) fun u1 =>
+           loopOneIsoCandidates maxK maxD nextLayer parent k k1 uRem u1 s') := rfl
+
 lemma loopInternalV_extract {maxK maxD parent k u vFuel vStart ev : ℕ}
     {nextLayer : NatTrie} {s s' : List ℕ}
     (hlo : vStart ≤ ev) (hhi : ev < vStart + vFuel)
@@ -546,7 +607,7 @@ lemma loopInternalV_extract {maxK maxD parent k u vFuel vStart ev : ℕ}
   induction vFuel generalizing vStart s with
   | zero => omega
   | succ vRem ih =>
-    unfold loopInternalV at hok
+    rw [loopInternalV_succ] at hok
     rw [forceNat_eq] at hok
     by_cases heq : vStart = ev
     · subst heq
@@ -579,7 +640,7 @@ lemma loopInternalU_extract {maxK maxD parent k uFuel uStart eu ev : ℕ}
   induction uFuel generalizing uStart s with
   | zero => omega
   | succ uRem ih =>
-    unfold loopInternalU at hok
+    rw [loopInternalU_succ] at hok
     simp only [forceNat_eq] at hok
     cases hV : loopInternalV maxK maxD nextLayer parent k uStart
         (k - (uStart + 1)) (uStart + 1) s with
@@ -600,7 +661,7 @@ lemma loopOneIsoCandidates_extract {maxK maxD parent k k1 uFuel uStart eu : ℕ}
   induction uFuel generalizing uStart s with
   | zero => omega
   | succ uRem ih =>
-    unfold loopOneIsoCandidates at hok
+    rw [loopOneIsoCandidates_succ] at hok
     cases hstep : verifyOneCandidateStep maxK maxD nextLayer parent k1 uStart k s with
     | none => rw [hstep] at hok; cases hok
     | some s1 =>

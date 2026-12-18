@@ -29,7 +29,7 @@ theorem natBlt_eq_true_iff {x y : Nat} : natBlt x y = true ↔ x < y := by
 
 /-! ### 1. Static `triTrie13` Specification Checker (`n ≤ 13`, `rk < choose3Fast n`) -/
 
-def checkOneTriEntry (n rk : Nat) : Bool :=
+noncomputable def checkOneTriEntry (n rk : Nat) : Bool :=
   match triTrie13.get? rk with
   | none => false
   | some tPack =>
@@ -45,11 +45,11 @@ def checkOneTriEntry (n rk : Nat) : Bool :=
       Nat.beq (triEdgeMask tPack) expMask &&
       Nat.beq (triLoadAdd tPack) expLoad
 
-def checkTriPrefix (n : Nat) : Nat → Bool
+noncomputable def checkTriPrefix (n : Nat) : Nat → Bool
   | 0 => true
   | rk + 1 => checkOneTriEntry n rk && checkTriPrefix n rk
 
-def checkAllTriPrefixes : Nat → Bool
+noncomputable def checkAllTriPrefixes : Nat → Bool
   | 0 => checkTriPrefix 0 (choose3Fast 0)
   | n + 1 => checkTriPrefix (n + 1) (choose3Fast (n + 1)) && checkAllTriPrefixes n
 
@@ -128,7 +128,7 @@ theorem layerRangeWF_of_check {r : Nat} {layer : NatTrie} {count startIdx : Nat}
       intro idx hlo hhi
       omega
   | succ rem ih =>
-      unfold checkLayerRangeWF at hok
+      dsimp only [checkLayerRangeWF] at hok
       cases hget : layer.get? startIdx with
       | none => rw [hget] at hok; cases hok
       | some gPack =>
@@ -177,7 +177,7 @@ theorem dagRangeVerified_of_go {r maxKNext maxDegNext : Nat} {layerR nextLayer :
       intro idx hlo hhi
       omega
   | succ rem ih =>
-      unfold verifyDAGWordGo at hok
+      dsimp only [verifyDAGWordGo] at hok
       cases hget : layerR.get? startIdx with
       | none => rw [hget] at hok; cases hok
       | some parent =>
@@ -240,7 +240,7 @@ theorem lpRangeVerified_of_go {n a m kCap degCap : Nat} {layerM : NatTrie}
       intro idx hlo hhi
       omega
   | succ rem ih =>
-      unfold verifyLPWordGo at hok
+      dsimp only [verifyLPWordGo] at hok
       cases hget : layerM.get? startIdx with
       | none => rw [hget] at hok; cases hok
       | some gPack =>

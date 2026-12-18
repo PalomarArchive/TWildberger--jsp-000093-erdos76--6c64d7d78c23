@@ -209,6 +209,156 @@ theorem checkPackedEdgeLoads_sound {M denom : ℕ} {f : ℕ → ℕ}
       | zero => exact natBle_eq_true_iff.mp hble
       | succ j => exact htail j (Nat.lt_of_succ_lt_succ hi)
 
+def ones16Spec13 : ℕ → ℕ
+  | 0 => 0
+  | m + 1 => ones16Spec13 m + (1 <<< (16 * m))
+
+def hi16Spec13 : ℕ → ℕ
+  | 0 => 0
+  | m + 1 => hi16Spec13 m + (1 <<< (16 * m + 15))
+
+noncomputable def checkOneSwar13Entry (m : ℕ) : Bool :=
+  match ones16Trie13.get? m, hi16Trie13.get? m with
+  | some o, some h => Nat.beq o (ones16Spec13 m) && Nat.beq h (hi16Spec13 m)
+  | _, _ => false
+
+noncomputable def checkSwar13Tries : ℕ → Bool
+  | 0 => checkOneSwar13Entry 0
+  | m + 1 => checkOneSwar13Entry (m + 1) && checkSwar13Tries m
+
+kernel_bool_true swar13Tries_spec_true : checkSwar13Tries 78
+
+lemma swar13Tries_entry_spec {m : ℕ} (hm : m ≤ 78) :
+    ones16Trie13.get? m = some (ones16Spec13 m) ∧
+    hi16Trie13.get? m = some (hi16Spec13 m) := by
+  have haux : ∀ b, checkSwar13Tries b = true → m ≤ b → checkOneSwar13Entry m = true := by
+    intro b hok hle
+    induction b with
+    | zero =>
+        have : m = 0 := by omega
+        subst this; exact hok
+    | succ b' ih =>
+        unfold checkSwar13Tries at hok
+        rw [Bool.and_eq_true] at hok
+        by_cases heq : m = b' + 1
+        · subst heq; exact hok.1
+        · exact ih hok.2 (by omega)
+  have h1 := haux 78 swar13Tries_spec_true hm
+  unfold checkOneSwar13Entry at h1
+  cases ho : ones16Trie13.get? m with
+  | none => rw [ho] at h1; cases h1
+  | some o =>
+    cases hh : hi16Trie13.get? m with
+    | none => rw [ho, hh] at h1; cases h1
+    | some h =>
+      rw [ho, hh] at h1
+      dsimp only at h1
+      rw [Bool.and_eq_true] at h1
+      exact ⟨congrArg some (Nat.eq_of_beq_eq_true h1.1),
+        congrArg some (Nat.eq_of_beq_eq_true h1.2)⟩
+
+private lemma packSlots_sub13 {B M : ℕ} {f g : ℕ → ℕ} (hfg : ∀ i < M, g i ≤ f i) :
+    packSlots B M (fun i ↦ f i - g i) = packSlots B M f - packSlots B M g := by
+  have hadd : packSlots B M (fun i ↦ f i - g i) + packSlots B M g = packSlots B M f := by
+    rw [← packSlots_add]
+    exact packSlots_congr fun i hi ↦ Nat.sub_add_cancel (hfg i hi)
+  omega
+
+private lemma ones16Spec13_eq_packSlots (M : ℕ) :
+    ones16Spec13 M = packSlots 16 M (fun _ ↦ 1) := by
+  induction M with
+  | zero => rfl
+  | succ m ih =>
+      rw [ones16Spec13, ih]
+      unfold packSlots
+      rw [Finset.sum_range_succ, Nat.shiftLeft_eq]
+
+private lemma hi16Spec13_eq_packSlots (M : ℕ) :
+    hi16Spec13 M = packSlots 16 M (fun _ ↦ 32768) := by
+  induction M with
+  | zero => rfl
+  | succ m ih =>
+      rw [hi16Spec13, ih]
+      unfold packSlots
+      rw [Finset.sum_range_succ, Nat.shiftLeft_eq, Nat.one_mul, pow_add]
+      have h15 : (2 : ℕ) ^ 15 = 32768 := by decide
+      rw [h15, mul_comm (2 ^ (16 * m)) 32768]
+
+private lemma two_pow_le_of_testBit_true13 {x k : ℕ} (h : x.testBit k = true) : 2 ^ k ≤ x := by
+  by_contra hlt
+  have hdiv : x >>> k = 0 := by
+    rw [Nat.shiftRight_eq_div_pow]
+    exact Nat.div_eq_of_lt (by omega)
+  have h0 : x.testBit (k + 0) = false := by
+    rw [← Nat.testBit_shiftRight, hdiv]
+    rfl
+  rw [Nat.add_zero, h] at h0
+  cases h0
+
+private lemma testBit_15_of_shift_and_65535_13 (x i : ℕ) :
+    (((x >>> (16 * i)) &&& (2 ^ 16 - 1)).testBit 15) = x.testBit (16 * i + 15) := by
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.testBit_mod_two_pow]
+  have h15 : decide (15 < 16) = true := by decide
+  rw [h15, Bool.true_and, Nat.testBit_shiftRight]
+
+theorem checkLoads13SWAR_sound {M denom : ℕ} {f : ℕ → ℕ}
+    (hM : M ≤ 78)
+    (hf : ∀ i < M, f i < 32768)
+    (hok : checkLoads13SWAR M denom (packSlots 16 M f) = true) :
+    ∀ i < M, f i ≤ denom := by
+  unfold checkLoads13SWAR at hok
+  obtain ⟨ho, hh⟩ := swar13Tries_entry_spec hM
+  rw [ho, hh] at hok
+  dsimp only at hok
+  simp only [Bool.and_eq_true] at hok
+  rcases hok with ⟨⟨_, _⟩, hdom⟩
+  cases hble : Nat.ble 32768 denom with
+  | true =>
+      have h32 : 32768 ≤ denom := natBle_eq_true_iff.mp hble
+      intro i hi
+      have hfi := hf i hi
+      omega
+  | false =>
+      rw [hble, Bool.false_or] at hdom
+      have hden_lt : denom < 32768 := natBle_eq_false_iff.mp hble
+      have hsub_and :
+          (((hi16Spec13 M + denom * ones16Spec13 M) - packSlots 16 M f) &&& hi16Spec13 M) =
+            hi16Spec13 M :=
+        Nat.eq_of_beq_eq_true hdom
+      let g : ℕ → ℕ := fun i ↦ 32768 + denom - f i
+      have hg_lt : ∀ k < M, g k < 2 ^ 16 := by
+        intro k _
+        dsimp [g]
+        omega
+      have hsum_eq :
+          (hi16Spec13 M + denom * ones16Spec13 M) - packSlots 16 M f = packSlots 16 M g := by
+        rw [hi16Spec13_eq_packSlots, ones16Spec13_eq_packSlots, packSlots_const_mul]
+        have h1 : packSlots 16 M (fun _ ↦ 32768) + packSlots 16 M (fun _ ↦ denom * 1) =
+            packSlots 16 M (fun _ ↦ 32768 + denom) := by
+          rw [← packSlots_add]
+          simp
+        rw [h1]
+        have hle : ∀ k < M, f k ≤ 32768 + denom := fun k hk ↦ by have := hf k hk; omega
+        exact (packSlots_sub13 (f := fun _ ↦ 32768 + denom) (g := f) hle).symm
+      rw [hsum_eq] at hsub_and
+      intro i hi
+      have hhi_bit : (hi16Spec13 M).testBit (16 * i + 15) = true := by
+        rw [hi16Spec13_eq_packSlots, ← testBit_15_of_shift_and_65535_13,
+          packSlots_extract (fun _ _ ↦ by decide) hi]
+        decide
+      have hg_pack_bit : (packSlots 16 M g).testBit (16 * i + 15) = true := by
+        have htb := congrArg (fun x ↦ x.testBit (16 * i + 15)) hsub_and
+        rw [Nat.testBit_and, hhi_bit, Bool.and_true] at htb
+        exact htb
+      have hgi_bit : (g i).testBit 15 = true := by
+        have hex := packSlots_extract hg_lt hi
+        rw [← hex, testBit_15_of_shift_and_65535_13]
+        exact hg_pack_bit
+      have h32_le : 2 ^ 15 ≤ g i := two_pow_le_of_testBit_true13 hgi_bit
+      have hfi := hf i hi
+      dsimp [g] at h32_le
+      omega
+
 end BitwiseAndPackSlots
 
 /-! ### 2. Co-Lexicographic Pair & Triangle Bijections and `NatTrie` Support Bounds -/
@@ -357,7 +507,7 @@ theorem checkTrieSupportLt_aux {t : NatTrie} {offset stride bound k v : ℕ}
       have := natBlt_eq_true_iff.mp hoff
       omega
     | succ n =>
-      unfold NatTrie.get? at hget
+      dsimp only [NatTrie.get?] at hget
       have hn_lt : (n &&& 1) < 2 := by
         have h1 : (1 : ℕ) = 2 ^ 1 - 1 := rfl
         rw [h1, Nat.and_two_pow_sub_one_eq_mod]; omega
@@ -367,13 +517,11 @@ theorem checkTrieSupportLt_aux {t : NatTrie} {offset stride bound k v : ℕ}
         omega
       rcases (show (n &&& 1) = 0 ∨ (n &&& 1) = 1 by omega) with h0 | h1
       · rw [h0] at hget hdiv
-        dsimp only [Nat.beq] at hget
-        rw [forceNat_eq] at hget
+        change l.get? (n >>> 1) = some v at hget
         have hlt := ihl hl hget
         nlinarith
       · rw [h1] at hget hdiv
-        dsimp only [Nat.beq] at hget
-        rw [forceNat_eq] at hget
+        change r.get? (n >>> 1) = some v at hget
         have hlt := ihr hr hget
         nlinarith
 
@@ -385,7 +533,7 @@ theorem checkTrieSupportLt_sound {t : NatTrie} {bound idx v : ℕ}
 
 /-- Pure-`Bool` check that every entry `rk < 286` of `triTrie13` satisfies
 `rk = choose3Fast (triC tPack) + choose2Fast (triB tPack) + triA tPack`. -/
-def checkTriRankFormula : Nat → Bool
+noncomputable def checkTriRankFormula : Nat → Bool
   | 0 => true
   | rk + 1 =>
       match triTrie13.get? rk with
@@ -481,6 +629,23 @@ lemma length_unpackEdgeList (rem ep : ℕ) : (unpackEdgeList rem ep).length = re
   | zero => rfl
   | succ r ih => simp [unpackEdgeList, ih]
 
+private lemma rebuildMaskAndDeg_zero (k ep accMask accDeg : ℕ) :
+    rebuildMaskAndDeg 0 k ep accMask accDeg =
+      (match Nat.beq ep 0 with | true => some (accMask, accDeg) | false => none) := rfl
+
+private lemma rebuildMaskAndDeg_succ (rem k ep accMask accDeg : ℕ) :
+    rebuildMaskAndDeg (rem + 1) k ep accMask accDeg =
+      (forceNat (ep &&& 15) fun u =>
+       forceNat ((ep >>> 4) &&& 15) fun v =>
+       forceNat (pairRankOrd u v) fun prk =>
+       match natBlt u v && natBlt v k && Nat.beq ((accMask >>> prk) &&& 1) 0 with
+       | true =>
+           forceNat (ep >>> 8) fun ep' =>
+           forceNat (accMask ||| (1 <<< prk)) fun mask' =>
+           forceNat (accDeg + (1 <<< (4 * u)) + (1 <<< (4 * v))) fun deg' =>
+           rebuildMaskAndDeg rem k ep' mask' deg'
+       | false => none) := rfl
+
 lemma rebuildMaskAndDeg_sound_aux {rem k ep accMask accDeg mask dpack : ℕ}
     (hk : k ≤ 13)
     (S₀ : Finset (ℕ × ℕ))
@@ -498,7 +663,7 @@ lemma rebuildMaskAndDeg_sound_aux {rem k ep accMask accDeg mask dpack : ℕ}
       dpack = packSlots 4 13 (fun w ↦ (S.filter (fun p ↦ p.1 = w ∨ p.2 = w)).card) := by
   induction rem generalizing ep accMask accDeg S₀ with
   | zero =>
-    unfold rebuildMaskAndDeg at hok
+    rw [rebuildMaskAndDeg_zero] at hok
     cases h0 : Nat.beq ep 0 with
     | false => rw [h0] at hok; cases hok
     | true =>
@@ -509,7 +674,7 @@ lemma rebuildMaskAndDeg_sound_aux {rem k ep accMask accDeg mask dpack : ℕ}
       exact ⟨S₀, Subset.rfl, by omega, hS₀_ord, by simp [unpackEdgeList],
         fun _ hp ↦ Or.inl hp, hmask₀, hdeg₀⟩
   | succ rem' ih =>
-    unfold rebuildMaskAndDeg at hok
+    rw [rebuildMaskAndDeg_succ] at hok
     simp only [forceNat_eq] at hok
     set u := ep &&& 15
     set v := (ep >>> 4) &&& 15
@@ -590,6 +755,14 @@ lemma rebuildMaskAndDeg_sound_aux {rem k ep accMask accDeg mask dpack : ℕ}
           · exact Or.inl hp₀
         · exact Or.inr (List.mem_cons_of_mem _ hp')
 
+private lemma computeMaxDegFromPack_zero (dpack best : ℕ) :
+    computeMaxDegFromPack dpack 0 best = best := rfl
+
+private lemma computeMaxDegFromPack_succ (dpack u best : ℕ) :
+    computeMaxDegFromPack dpack (u + 1) best =
+      forceNat (natMax best ((dpack >>> (4 * u)) &&& 15))
+        (fun best' => computeMaxDegFromPack dpack u best') := rfl
+
 lemma computeMaxDegFromPack_spec (dpack : ℕ) (rem best : ℕ) :
     (best ≤ computeMaxDegFromPack dpack rem best ∧
      ∀ u < rem, ((dpack >>> (4 * u)) &&& 15) ≤ computeMaxDegFromPack dpack rem best) ∧
@@ -597,10 +770,10 @@ lemma computeMaxDegFromPack_spec (dpack : ℕ) (rem best : ℕ) :
      ∃ u < rem, computeMaxDegFromPack dpack rem best = (dpack >>> (4 * u)) &&& 15) := by
   induction rem generalizing best with
   | zero =>
-    unfold computeMaxDegFromPack
+    rw [computeMaxDegFromPack_zero]
     exact ⟨⟨le_rfl, fun _ h ↦ by omega⟩, Or.inl rfl⟩
   | succ u ih =>
-    unfold computeMaxDegFromPack
+    rw [computeMaxDegFromPack_succ]
     rw [forceNat_eq, natMax_eq_max]
     set cur := (dpack >>> (4 * u)) &&& 15
     obtain ⟨⟨hbest_le, hall_le⟩, heq_or⟩ := ih (max best cur)
@@ -1146,6 +1319,27 @@ def SeenRankWitness (n : ℕ) (seenMask : ℕ) (T : Finset (Fin n)) : Prop :=
       (hbc : triB tPack < triC tPack),
       triTrie13.get? rk = some tPack ∧ T = triSetOfPack tPack hc hab hbc
 
+private lemma loopLPGroupRanks_zero (maxTriRk edgeMask rp grpAdd seenMask : ℕ) :
+    loopLPGroupRanks maxTriRk edgeMask 0 rp grpAdd seenMask =
+      (match Nat.beq rp 0 with | true => some (grpAdd, seenMask) | false => none) := rfl
+
+private lemma loopLPGroupRanks_succ (maxTriRk edgeMask rem rp grpAdd seenMask : ℕ) :
+    loopLPGroupRanks maxTriRk edgeMask (rem + 1) rp grpAdd seenMask =
+      (forceNat (rp &&& 511) fun rk =>
+       match Nat.ble maxTriRk rk || !Nat.beq ((seenMask >>> rk) &&& 1) 0 with
+       | true => none
+       | false =>
+           match triTrie13.get? rk with
+           | none => none
+           | some tPack =>
+               match Nat.beq (edgeMask &&& triEdgeMask tPack) 0 with
+               | false => none
+               | true =>
+                   forceNat (rp >>> 9) fun rp' =>
+                   forceNat (grpAdd + triLoadAdd tPack) fun grpAdd' =>
+                   forceNat (seenMask ||| (1 <<< rk)) fun seenMask' =>
+                   loopLPGroupRanks maxTriRk edgeMask rem rp' grpAdd' seenMask') := rfl
+
 lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut seenMaskOut : ℕ}
     (hn13 : n ≤ 13) (hw2 : 2 * w ≤ denom)
     (W : Finset (Fin n) → ℕ)
@@ -1163,7 +1357,7 @@ lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut s
         packSlots 16 (choose2Fast n) (loadSlot W) + w * grpAddOut := by
   induction cnt generalizing rp grpAdd seenMask W with
   | zero =>
-    unfold loopLPGroupRanks at hok
+    rw [loopLPGroupRanks_zero] at hok
     cases hrp : Nat.beq rp 0 with
     | false => rw [hrp] at hok; cases hok
     | true =>
@@ -1173,7 +1367,7 @@ lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut s
       subst hga; subst hsm
       exact ⟨W, hW_clq, hW_ub, hW_seen, by omega, rfl⟩
   | succ rem ih =>
-    unfold loopLPGroupRanks at hok
+    rw [loopLPGroupRanks_succ] at hok
     rw [forceNat_eq] at hok
     set rk := rp &&& 511
     cases hskip : (Nat.ble (choose3Fast n) rk || !Nat.beq (((seenMask >>> rk) &&& 1)) 0) with
@@ -1289,6 +1483,33 @@ lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut s
                     w * triLoadAdd tPack := by rw [hW₁_pack]; ring
           omega
 
+private lemma loopLPGroupsWord_zero (denom maxTriRk edgeMask loadsPack sumW seenMask : ℕ)
+    (cs : List ℕ) :
+    loopLPGroupsWord denom maxTriRk edgeMask 0 loadsPack sumW seenMask cs =
+      some (loadsPack, sumW, cs) := rfl
+
+private lemma loopLPGroupsWord_succ (denom maxTriRk edgeMask gRem loadsPack sumW seenMask : ℕ)
+    (cs : List ℕ) :
+    loopLPGroupsWord denom maxTriRk edgeMask (gRem + 1) loadsPack sumW seenMask cs =
+      (match cs with
+       | [] => none
+       | gw :: cs1 =>
+           forceNat (gw &&& 65535) fun w =>
+           forceNat ((gw >>> 16) &&& 65535) fun cnt =>
+           match natBlt 0 w && Nat.ble (2 * w) denom && natBlt 0 cnt with
+           | false => none
+           | true =>
+               forceNat (gw >>> 32) fun rp =>
+               match loopLPGroupRanks maxTriRk edgeMask cnt rp 0 seenMask with
+               | none => none
+               | some (grpAdd, seenMask') =>
+                   forceNat (sumW + w * cnt) fun sumW' =>
+                   match natBlt 21845 sumW' with
+                   | true => none
+                   | false =>
+                       forceNat (loadsPack + w * grpAdd) fun loadsPack' =>
+                       loopLPGroupsWord denom maxTriRk edgeMask gRem loadsPack' sumW' seenMask' cs1) := rfl
+
 lemma loopLPGroupsWord_sound {n gPack denom gRem loadsPack sumW seenMask loadsOut sumOut : ℕ}
     {cs csOut : List ℕ}
     (hn13 : n ≤ 13)
@@ -1309,16 +1530,17 @@ lemma loopLPGroupsWord_sound {n gPack denom gRem loadsPack sumW seenMask loadsOu
       loadsOut = packSlots 16 (choose2Fast n) (loadSlot W') := by
   induction gRem generalizing loadsPack sumW seenMask cs W with
   | zero =>
-    unfold loopLPGroupsWord at hok
+    rw [loopLPGroupsWord_zero] at hok
     injection hok with h1
     rcases Prod.mk.inj h1 with ⟨rfl, h2⟩
     rcases Prod.mk.inj h2 with ⟨rfl, _⟩
     exact ⟨W, hW_clq, hW_ub, hW_sum, hsum_le, hW_pack⟩
   | succ rem ih =>
+    rw [loopLPGroupsWord_succ] at hok
     cases cs with
-    | nil => unfold loopLPGroupsWord at hok; cases hok
+    | nil => cases hok
     | cons gw cs1 =>
-      unfold loopLPGroupsWord at hok
+      dsimp only at hok
       simp only [forceNat_eq] at hok
       set w := gw &&& 65535
       set cnt := (gw >>> 16) &&& 65535
@@ -1388,7 +1610,7 @@ theorem verifyOneLPCertWord_sound {n a m idx gPack : ℕ} {cs cs' : List ℕ}
         rw [hloop] at hok
         dsimp only at hok
         cases hend : (Nat.ble ((choose2Fast n - m - a) * denom) (3 * sumW) &&
-              checkPackedEdgeLoads (choose2Fast n) denom loadsPack) with
+              checkLoads13SWAR (choose2Fast n) denom loadsPack) with
         | false => rw [hend] at hok; cases hok
         | true =>
           rw [Bool.and_eq_true] at hend
@@ -1397,12 +1619,13 @@ theorem verifyOneLPCertWord_sound {n a m idx gPack : ℕ} {cs cs' : List ℕ}
           obtain ⟨W, hW_clq, hW_ub, hW_sum, hsum_le, hW_pack⟩ :=
             loopLPGroupsWord_sound hn13 (fun _ ↦ 0) (by simp) (by simp) (by simp)
               (by simp) (Nat.zero_le _) (by simp [loadSlot_zero]) hloop
-          have hslot_lt : ∀ i < choose2Fast n, loadSlot W i < 65536 := by
+          have hM78 : choose2Fast n ≤ 78 := (choose2Fast_mono hn13).trans (by decide)
+          have hslot_lt : ∀ i < choose2Fast n, loadSlot W i < 32768 := by
             intro i _
             have hle := loadSlot_le_sum W i
             omega
           have hloads_le : ∀ i < choose2Fast n, loadSlot W i ≤ denom :=
-            checkPackedEdgeLoads_sound hslot_lt (hW_pack ▸ hend.2)
+            checkLoads13SWAR_sound hM78 hslot_lt (hW_pack ▸ hend.2)
           set H := packedToSimpleGraph n gPack
           let dNN : ℝ≥0 := (denom : ℝ≥0)
           have hdNN_pos : (0 : ℝ≥0) < dNN := Nat.cast_pos.mpr hden_pos

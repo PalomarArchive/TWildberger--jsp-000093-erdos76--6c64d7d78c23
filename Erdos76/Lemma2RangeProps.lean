@@ -263,6 +263,185 @@ theorem ones16_hi16_spec {m : Nat} (hm : m ≤ 153) :
           rw [Nat.eq_of_beq_eq_true h1.1, Nat.eq_of_beq_eq_true h1.2]
           exact ⟨rfl, rfl⟩
 
+/-! ### 3b. Static SIMD `triEdgesTrie18` & `edgeIncTrie18` Specifications -/
+
+def edgeIncRk (incPack j : Nat) : Nat :=
+  (incPack >>> (12 * j)) &&& 1023
+
+def edgeIncSlot (incPack j : Nat) : Nat :=
+  (incPack >>> (12 * j + 10)) &&& 3
+
+noncomputable def checkOneTriSimd18 (rk : Nat) : Bool :=
+  match trieGet triTrie18 rk, trieGet triEdgesTrie18 rk with
+  | some tPack, some e24 =>
+      let a := tri18A tPack
+      let b := tri18B tPack
+      let c := tri18C tPack
+      let e0 := pairRankOrd a b
+      let e1 := pairRankOrd a c
+      let e2 := pairRankOrd b c
+      match trieGet edgeIncTrie18 e0, trieGet edgeIncTrie18 e1, trieGet edgeIncTrie18 e2 with
+      | some inc0, some inc1, some inc2 =>
+          natBlt a b && natBlt b c && natBlt c 18 &&
+          natBlt rk (choose3Fast (c + 1)) &&
+          Nat.beq (e24 &&& 255) e0 &&
+          Nat.beq ((e24 >>> 8) &&& 255) e1 &&
+          Nat.beq (e24 >>> 16) e2 &&
+          Nat.beq (edgeIncRk inc0 (c - 2)) rk && Nat.beq (edgeIncSlot inc0 (c - 2)) 0 &&
+          Nat.beq (edgeIncRk inc1 (b - 1)) rk && Nat.beq (edgeIncSlot inc1 (b - 1)) 1 &&
+          Nat.beq (edgeIncRk inc2 a) rk && Nat.beq (edgeIncSlot inc2 a) 2
+      | _, _, _ => false
+  | _, _ => false
+
+noncomputable def checkTriSimd18Prefix : Nat → Bool
+  | 0 => true
+  | rk + 1 => checkOneTriSimd18 rk && checkTriSimd18Prefix rk
+
+kernel_bool_true triSimd18_all_true : checkTriSimd18Prefix 816
+
+theorem checkTriSimd18Prefix_sound {bound rk : Nat}
+    (hok : checkTriSimd18Prefix bound = true) (hrk : rk < bound) :
+    checkOneTriSimd18 rk = true := by
+  induction bound with
+  | zero => omega
+  | succ b ih =>
+      unfold checkTriSimd18Prefix at hok
+      cases h1 : checkOneTriSimd18 b with
+      | false => rw [h1] at hok; cases hok
+      | true =>
+          rw [h1, Bool.true_and] at hok
+          by_cases heq : rk = b
+          · subst heq; exact h1
+          · exact ih hok (by omega)
+
+theorem triSimd18_entry_spec {rk : Nat} (hrk : rk < 816) :
+    ∃ tPack e24 inc0 inc1 inc2 : Nat,
+      trieGet triTrie18 rk = some tPack ∧
+      trieGet triEdgesTrie18 rk = some e24 ∧
+      tri18A tPack < tri18B tPack ∧
+      tri18B tPack < tri18C tPack ∧
+      tri18C tPack < 18 ∧
+      rk < choose3Fast (tri18C tPack + 1) ∧
+      (e24 &&& 255) = pairRankOrd (tri18A tPack) (tri18B tPack) ∧
+      ((e24 >>> 8) &&& 255) = pairRankOrd (tri18A tPack) (tri18C tPack) ∧
+      (e24 >>> 16) = pairRankOrd (tri18B tPack) (tri18C tPack) ∧
+      trieGet edgeIncTrie18 (pairRankOrd (tri18A tPack) (tri18B tPack)) = some inc0 ∧
+      edgeIncRk inc0 (tri18C tPack - 2) = rk ∧
+      edgeIncSlot inc0 (tri18C tPack - 2) = 0 ∧
+      trieGet edgeIncTrie18 (pairRankOrd (tri18A tPack) (tri18C tPack)) = some inc1 ∧
+      edgeIncRk inc1 (tri18B tPack - 1) = rk ∧
+      edgeIncSlot inc1 (tri18B tPack - 1) = 1 ∧
+      trieGet edgeIncTrie18 (pairRankOrd (tri18B tPack) (tri18C tPack)) = some inc2 ∧
+      edgeIncRk inc2 (tri18A tPack) = rk ∧
+      edgeIncSlot inc2 (tri18A tPack) = 2 := by
+  have h1 := checkTriSimd18Prefix_sound triSimd18_all_true hrk
+  unfold checkOneTriSimd18 at h1
+  cases ht : trieGet triTrie18 rk with
+  | none => rw [ht] at h1; cases h1
+  | some tPack =>
+      rw [ht] at h1
+      cases he : trieGet triEdgesTrie18 rk with
+      | none => rw [he] at h1; cases h1
+      | some e24 =>
+          rw [he] at h1; dsimp only at h1
+          cases hi0 : trieGet edgeIncTrie18 (pairRankOrd (tri18A tPack) (tri18B tPack)) with
+          | none => rw [hi0] at h1; cases h1
+          | some inc0 =>
+              rw [hi0] at h1
+              cases hi1 : trieGet edgeIncTrie18 (pairRankOrd (tri18A tPack) (tri18C tPack)) with
+              | none => rw [hi1] at h1; cases h1
+              | some inc1 =>
+                  rw [hi1] at h1
+                  cases hi2 : trieGet edgeIncTrie18 (pairRankOrd (tri18B tPack) (tri18C tPack)) with
+                  | none => rw [hi2] at h1; cases h1
+                  | some inc2 =>
+                      rw [hi2] at h1; dsimp only at h1
+                      simp only [Bool.and_eq_true] at h1
+                      rcases h1 with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hab, hbc⟩, hc18⟩, hrkc⟩, he0⟩, he1⟩, he2⟩,
+                        hr0⟩, hs0⟩, hr1⟩, hs1⟩, hr2⟩, hs2⟩
+                      exact ⟨tPack, e24, inc0, inc1, inc2, rfl, rfl,
+                        natBlt_eq_true_iff.mp hab, natBlt_eq_true_iff.mp hbc,
+                        natBlt_eq_true_iff.mp hc18, natBlt_eq_true_iff.mp hrkc,
+                        Nat.eq_of_beq_eq_true he0, Nat.eq_of_beq_eq_true he1,
+                        Nat.eq_of_beq_eq_true he2, hi0,
+                        Nat.eq_of_beq_eq_true hr0, Nat.eq_of_beq_eq_true hs0, hi1,
+                        Nat.eq_of_beq_eq_true hr1, Nat.eq_of_beq_eq_true hs1, hi2,
+                        Nat.eq_of_beq_eq_true hr2, Nat.eq_of_beq_eq_true hs2⟩
+
+noncomputable def checkOneEdgeIncSlot18 (e incPack j : Nat) : Bool :=
+  let rk := edgeIncRk incPack j
+  let slot := edgeIncSlot incPack j
+  let prevOk := match j with
+    | 0 => true
+    | j' + 1 => natBlt (edgeIncRk incPack j') rk
+  match trieGet pairTrie18 e, trieGet triTrie18 rk, trieGet triEdgesTrie18 rk with
+  | some pPack, some tPack, some e24 =>
+      let v := pair18V pPack
+      let c := tri18C tPack
+      let expC := if Nat.ble v (j + 2) then j + 2 else v
+      let slotOk :=
+        (Nat.beq slot 0 && Nat.beq e (e24 &&& 255)) ||
+        (Nat.beq slot 1 && Nat.beq e ((e24 >>> 8) &&& 255)) ||
+        (Nat.beq slot 2 && Nat.beq e (e24 >>> 16))
+      natBlt rk 816 && prevOk && Nat.beq c expC && slotOk
+  | _, _, _ => false
+
+noncomputable def checkEdgeIncSlots18 (e incPack : Nat) : Nat → Bool
+  | 0 => true
+  | j + 1 => checkOneEdgeIncSlot18 e incPack j && checkEdgeIncSlots18 e incPack j
+
+noncomputable def checkOneEdgeInc18 (e : Nat) : Bool :=
+  match trieGet edgeIncTrie18 e with
+  | none => false
+  | some incPack => checkEdgeIncSlots18 e incPack 16
+
+noncomputable def checkEdgeInc18Prefix : Nat → Bool
+  | 0 => true
+  | e + 1 => checkOneEdgeInc18 e && checkEdgeInc18Prefix e
+
+kernel_bool_true edgeInc18_all_true : checkEdgeInc18Prefix 153
+
+theorem checkEdgeInc18Prefix_sound {bound e : Nat}
+    (hok : checkEdgeInc18Prefix bound = true) (he : e < bound) :
+    checkOneEdgeInc18 e = true := by
+  induction bound with
+  | zero => omega
+  | succ b ih =>
+      unfold checkEdgeInc18Prefix at hok
+      cases h1 : checkOneEdgeInc18 b with
+      | false => rw [h1] at hok; cases hok
+      | true =>
+          rw [h1, Bool.true_and] at hok
+          by_cases heq : e = b
+          · subst heq; exact h1
+          · exact ih hok (by omega)
+
+theorem checkEdgeIncSlots18_sound {e incPack bound j : Nat}
+    (hok : checkEdgeIncSlots18 e incPack bound = true) (hj : j < bound) :
+    checkOneEdgeIncSlot18 e incPack j = true := by
+  induction bound with
+  | zero => omega
+  | succ b ih =>
+      unfold checkEdgeIncSlots18 at hok
+      cases h1 : checkOneEdgeIncSlot18 e incPack b with
+      | false => rw [h1] at hok; cases hok
+      | true =>
+          rw [h1, Bool.true_and] at hok
+          by_cases heq : j = b
+          · subst heq; exact h1
+          · exact ih hok (by omega)
+
+theorem edgeInc18_exists {e : Nat} (he : e < 153) :
+    ∃ incPack : Nat, trieGet edgeIncTrie18 e = some incPack ∧
+      ∀ j < 16, checkOneEdgeIncSlot18 e incPack j = true := by
+  have h1 := checkEdgeInc18Prefix_sound edgeInc18_all_true he
+  unfold checkOneEdgeInc18 at h1
+  cases hg : trieGet edgeIncTrie18 e with
+  | none => rw [hg] at h1; cases h1
+  | some incPack =>
+      rw [hg] at h1
+      exact ⟨incPack, rfl, fun j hj => checkEdgeIncSlots18_sound h1 hj⟩
+
 /-! ### 4. Stateless Parent-Shard Sequence Proposition (`ParentSeqVerified`) -/
 
 inductive ParentSeqVerified (n : Nat) (parTrie sharedTrie nextTrie : NatTrie) :
@@ -270,6 +449,10 @@ inductive ParentSeqVerified (n : Nat) (parTrie sharedTrie nextTrie : NatTrie) :
   | leaf {s c sh0 sh1 : Nat}
       (h : ∃ blks : List (List Nat),
         verifyParentChunk18 n s c sh0 sh1 parTrie sharedTrie nextTrie blks = true) :
+      ParentSeqVerified n parTrie sharedTrie nextTrie s c sh0 sh1
+  | leafSimd {s c sh0 sh1 : Nat}
+      (h : ∃ blks : List (List Nat),
+        verifyParentChunk18Simd n s c sh0 sh1 parTrie sharedTrie nextTrie blks = true) :
       ParentSeqVerified n parTrie sharedTrie nextTrie s c sh0 sh1
   | join {s c1 s2 c2 cTot sh0 sh1 sh2 : Nat}
       (h1 : ParentSeqVerified n parTrie sharedTrie nextTrie s c1 sh0 sh1)

@@ -1767,7 +1767,7 @@ theorem loopWildGadgetsU_sound {N denom rMask bMask matR matB : ℕ}
 
 /-- Helper converting integer red+blue triangle weights `(WR, WB)` with loads `≤ denom` and
 `n * (n + 1) * denom < 12 * totAll` into `(n : ℝ) * ((n : ℝ) + 1) / 4 < fpack G`. -/
-private lemma fpack_gt_of_integer_packing {n N denom totAll : ℕ}
+lemma fpack_gt_of_integer_packing {n N denom totAll : ℕ}
     {G : SimpleGraph (Fin N)}
     (hden : 0 < denom)
     (WR WB : Finset (Fin N) → ℕ)

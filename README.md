@@ -1,6 +1,6 @@
 # Erdős Problem #76 (`JSP-000093`) — Monochromatic Triangle Packings in Red-Blue Graphs
 
-**Authors:** Tyler Wildberger and Anugya Sood (*Hebrew University of Jerusalem*)¹
+**Authors:** Tyler Wildberger ([ORCID: `0009-0004-8896-0539`](https://orcid.org/0009-0004-8896-0539)) and Anugya Sood (*Hebrew University of Jerusalem*, [ORCID: `0009-0007-0497-5998`](https://orcid.org/0009-0007-0497-5998))¹
 
 > ¹ *This research was supported by the Israel Science Foundation within the MAPATZ program (Grant No. 399/23).*
 

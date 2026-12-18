@@ -45,10 +45,9 @@ jobs:
           lake exe cache get
           lake build
           lake env leanchecker --fresh Solution
-      - name: Install bubblewrap and run lake comparator --paranoid
+      - name: Install bubblewrap and run Palomar multi-kernel comparator
         run: |
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq bubblewrap >/dev/null
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          ./scripts/verify-comparator.sh
-          lake comparator --paranoid
+          bash ./scripts/verify-comparator.sh

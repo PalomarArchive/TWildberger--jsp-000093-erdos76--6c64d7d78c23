@@ -11,12 +11,18 @@ project:
     fractional-to-integral triangle packing and pure-kernel rational LP + isomorphism DAG
     certificates.
   authors:
-  - Tyler Wildberger
-  - Anugya Sood
+  - name: Tyler Wildberger
+    orcid: 0009-0004-8896-0539
+    github: TWildberger
+  - name: Anugya Sood
+    orcid: 0009-0007-0497-5998
   license: Apache-2.0
   responsible_maintainers:
-  - Tyler Wildberger
-  - Anugya Sood
+  - name: Tyler Wildberger
+    orcid: 0009-0004-8896-0539
+    github: TWildberger
+  - name: Anugya Sood
+    orcid: 0009-0007-0497-5998
 classification:
   arxiv:
   - math.CO

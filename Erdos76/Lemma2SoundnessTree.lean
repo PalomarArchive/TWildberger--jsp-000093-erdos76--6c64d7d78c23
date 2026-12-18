@@ -1,6 +1,6 @@
 module
 
-public import Erdos76.Lemma2SoundnessLP
+public import Erdos76.Lemma2SoundnessSimd
 
 /-!
 # Soundness of `Lemma2Checker` Part III: Structural Stack Machine, `foldBlocks18` & Level Lifting
@@ -751,6 +751,454 @@ theorem verifyParentChunk18_sound {n startPar numPar startSh endSh : ℕ}
           subst hend
           exact ⟨hn17, hpar, hsh_end⟩
 
+/-- Condition that all `nL` accumulated 160-bit-strided leaves in `(accR, accB)` satisfy
+`NodeValid`. -/
+def AllLeavesValid (n N : ℕ) (nextTrie : NatTrie) (nL accR accB : ℕ) : Prop :=
+  ∀ l < nL,
+    NodeValid n N nextTrie ((accR >>> (160 * l)) &&& mask153) ((accB >>> (160 * l)) &&& mask153)
+
+private lemma extract160_snoc_zero {N acc m : ℕ} (hN : N ≤ 18)
+    (hm_hi : m >>> choose2Fast N = 0) :
+    (((acc <<< 160) ||| m) >>> (160 * 0)) &&& mask153 = m := by
+  have h153 : choose2Fast N ≤ 153 := choose2Fast_mono hN
+  have hmask : (mask153 : ℕ) = 2 ^ 153 - 1 := rfl
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [Nat.mul_zero, Nat.shiftRight_zero, hmask, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.testBit_mod_two_pow, Nat.testBit_or]
+  by_cases hk : k < 153
+  · have hsh0 : (acc <<< 160).testBit k = false := by
+      have hmod := Nat.testBit_mod_two_pow (acc * 2 ^ 160) 160 k
+      have hk160 : k < 160 := by omega
+      rw [Nat.mul_mod_left, Nat.zero_testBit, decide_eq_true hk160, Bool.true_and] at hmod
+      rw [Nat.shiftLeft_eq, ← hmod]
+    simp [hk, hsh0]
+  · have hmk : m.testBit k = false := testBit_false_of_shiftRight_eq_zero hm_hi (by omega)
+    simp [hk, hmk]
+
+private lemma extract160_snoc_succ {N acc m l : ℕ} (hN : N ≤ 18)
+    (hm_hi : m >>> choose2Fast N = 0) :
+    (((acc <<< 160) ||| m) >>> (160 * (l + 1))) &&& mask153 =
+      (acc >>> (160 * l)) &&& mask153 := by
+  have h153 : choose2Fast N ≤ 153 := choose2Fast_mono hN
+  have hmask : (mask153 : ℕ) = 2 ^ 153 - 1 := rfl
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [hmask, Nat.and_two_pow_sub_one_eq_mod, Nat.and_two_pow_sub_one_eq_mod,
+    Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow]
+  by_cases hk : k < 153
+  · rw [decide_eq_true hk, Bool.true_and, Bool.true_and, Nat.testBit_shiftRight,
+      Nat.testBit_shiftRight, Nat.testBit_or]
+    have hm0 : m.testBit (160 * (l + 1) + k) = false :=
+      testBit_false_of_shiftRight_eq_zero hm_hi (by omega)
+    have hsh : (acc <<< 160).testBit (160 * (l + 1) + k) = acc.testBit (160 * l + k) := by
+      have hrew : 160 * (l + 1) + k = 160 + (160 * l + k) := by ring
+      rw [hrew, ← Nat.testBit_shiftRight, Nat.shiftLeft_eq, Nat.shiftRight_eq_div_pow,
+        Nat.mul_div_cancel acc (by positivity : 0 < 2 ^ 160)]
+    rw [hsh, hm0, Bool.or_false]
+  · simp [hk]
+
+def SimdTodoMats (N : ℕ) : List SimdTreeCont → Prop
+  | [] => True
+  | .popShared _ :: tl => SimdTodoMats N tl
+  | .branchBlue rB bB mRB mBB :: tl =>
+      SymMatSound N rB mRB ∧ SymMatSound N bB mBB ∧ SimdTodoMats N tl
+
+def SimdStackInv (n N : ℕ) (parTrie nextTrie : NatTrie) (pIdx : ℕ) :
+    List SimdTreeCont → ℕ → ℕ → Prop
+  | [], curR, curB =>
+      NodeValid n N nextTrie curR curB → ParentEntryValid n N parTrie nextTrie pIdx
+  | .popShared gPack :: tl, curR, curB =>
+      NodeValid n N nextTrie curR curB →
+        NodeValid n N nextTrie (gRMask18 gPack) (gBMask18 gPack) ∧
+        SimdStackInv n N parTrie nextTrie pIdx tl (gRMask18 gPack) (gBMask18 gPack)
+  | .branchBlue rB bB _ _ :: tl, curR, curB =>
+      NodeValid n N nextTrie curR curB → SimdStackInv n N parTrie nextTrie pIdx tl rB bB
+
+lemma SimdStackInv.of_imp {n N pIdx r₁ b₁ r₂ b₂ : ℕ} {parTrie nextTrie : NatTrie}
+    {todo : List SimdTreeCont}
+    (himp : NodeValid n N nextTrie r₁ b₁ → NodeValid n N nextTrie r₂ b₂)
+    (hs : SimdStackInv n N parTrie nextTrie pIdx todo r₂ b₂) :
+    SimdStackInv n N parTrie nextTrie pIdx todo r₁ b₁ := by
+  cases todo with
+  | nil => exact fun h1 => hs (himp h1)
+  | cons hd tl =>
+      cases hd <;> exact fun h1 => hs (himp h1)
+
+def SimdChunkStateInv (n N startPar endPar : ℕ) (parTrie sharedTrie nextTrie : NatTrie) :
+    SimdChunkState → Prop
+  | .waiting nextP remP shIdx nL accR accB =>
+      startPar ≤ nextP ∧
+      nextP + remP = endPar ∧
+      (AllLeavesValid n N nextTrie nL accR accB →
+        ParRangeValid n N parTrie nextTrie startPar nextP ∧
+        SharedValid n N sharedTrie nextTrie shIdx)
+  | .active nextP remP rM bM mR mB todo shIdx nL accR accB =>
+      SymMatSound N rM mR ∧
+      SymMatSound N bM mB ∧
+      SimdTodoMats N todo ∧
+      ∃ pIdx,
+        nextP = pIdx + 1 ∧
+        startPar ≤ pIdx ∧
+        nextP + remP = endPar ∧
+        (AllLeavesValid n N nextTrie nL accR accB →
+          ParRangeValid n N parTrie nextTrie startPar pIdx ∧
+          SharedValid n N sharedTrie nextTrie shIdx ∧
+          SimdStackInv n N parTrie nextTrie pIdx todo rM bM)
+
+private lemma finishLeafSimd_sound {n N startPar endPar pIdx nextP remP curR curB
+    shIdx nL accR accB : ℕ}
+    {parTrie sharedTrie nextTrie : NatTrie} {todo : List SimdTreeCont} {st' : SimdChunkState}
+    (hnext : nextP = pIdx + 1)
+    (hlo : startPar ≤ pIdx)
+    (hend : nextP + remP = endPar)
+    (hmats : SimdTodoMats N todo)
+    (himp : AllLeavesValid n N nextTrie nL accR accB →
+      ParRangeValid n N parTrie nextTrie startPar pIdx ∧
+      SharedValid n N sharedTrie nextTrie shIdx ∧
+      NodeValid n N nextTrie curR curB ∧
+      SimdStackInv n N parTrie nextTrie pIdx todo curR curB)
+    (hok : finishLeafSimd sharedTrie nextP remP todo shIdx nL accR accB = some st') :
+    SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st' := by
+  unfold finishLeafSimd at hok
+  induction todo generalizing curR curB shIdx with
+  | nil =>
+      change (match some (shIdx, (none : Option (Nat × Nat × Nat × Nat × List SimdTreeCont))) with
+        | none => none
+        | some (shIdx', none) => some (.waiting nextP remP shIdx' nL accR accB)
+        | some (shIdx', some (rM', bM', mR', mB', todo')) =>
+            some (.active nextP remP rM' bM' mR' mB' todo' shIdx' nL accR accB)) = some st' at hok
+      injection hok with hst; subst hst
+      refine ⟨by omega, hend, fun hall => ?_⟩
+      obtain ⟨hpar, hsh, hcur, hstack⟩ := himp hall
+      rw [hnext]
+      exact ⟨hpar.snoc hlo (hstack hcur), hsh⟩
+  | cons hd tl ih =>
+      cases hd with
+      | branchBlue rB bB mRB mBB =>
+          change (match some (shIdx, some (rB, bB, mRB, mBB, tl)) with
+            | none => none
+            | some (shIdx', none) => some (.waiting nextP remP shIdx' nL accR accB)
+            | some (shIdx', some (rM', bM', mR', mB', todo')) =>
+                some (.active nextP remP rM' bM' mR' mB' todo' shIdx' nL accR accB)) = some st' at hok
+          injection hok with hst; subst hst
+          refine ⟨hmats.1, hmats.2.1, hmats.2.2, pIdx, hnext, hlo, hend, fun hall => ?_⟩
+          obtain ⟨hpar, hsh, hcur, hstack⟩ := himp hall
+          exact ⟨hpar, hsh, hstack hcur⟩
+      | popShared gPack =>
+          have hunw : unwindSharedSimd sharedTrie (.popShared gPack :: tl) shIdx =
+              (match trieGet sharedTrie shIdx with
+               | none => none
+               | some shPack =>
+                   match Nat.beq shPack gPack with
+                   | false => none
+                   | true => forceNat (shIdx + 1) fun sh' => unwindSharedSimd sharedTrie tl sh') :=
+            rfl
+          rw [hunw] at hok
+          cases hget : trieGet sharedTrie shIdx with
+          | none => rw [hget] at hok; cases hok
+          | some shPack =>
+              rw [hget] at hok; dsimp only at hok
+              cases heq_b : Nat.beq shPack gPack with
+              | false => rw [heq_b] at hok; cases hok
+              | true =>
+                  rw [heq_b] at hok; dsimp only at hok; rw [forceNat_eq] at hok
+                  have hpeq : shPack = gPack := Nat.eq_of_beq_eq_true heq_b
+                  subst hpeq
+                  refine ih (curR := gRMask18 shPack) (curB := gBMask18 shPack)
+                    hmats (fun hall => ?_) hok
+                  obtain ⟨hpar, hsh, hcur, hstack⟩ := himp hall
+                  obtain ⟨hg_val, htl⟩ := hstack hcur
+                  exact ⟨hpar, hsh.snoc hget hg_val, hg_val, htl⟩
+
+private lemma stepActiveSimd_sound {n N startPar endPar pIdx nextP remP
+    rMask bMask matR matB shIdx nL accR accB w : ℕ}
+    {todo : List SimdTreeCont} {parTrie sharedTrie nextTrie : NatTrie} {st' : SimdChunkState}
+    (hN : N ≤ 18)
+    (hnext : nextP = pIdx + 1)
+    (hlo : startPar ≤ pIdx)
+    (hend : nextP + remP = endPar)
+    (hmatR : SymMatSound N rMask matR)
+    (hmatB : SymMatSound N bMask matB)
+    (hmats : SimdTodoMats N todo)
+    (himp : AllLeavesValid n N nextTrie nL accR accB →
+      ParRangeValid n N parTrie nextTrie startPar pIdx ∧
+      SharedValid n N sharedTrie nextTrie shIdx ∧
+      SimdStackInv n N parTrie nextTrie pIdx todo rMask bMask)
+    (hok : stepActiveSimd N (choose2Fast N) sharedTrie nextTrie
+      nextP remP rMask bMask matR matB todo shIdx nL accR accB w = some st') :
+    SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st' := by
+  unfold stepActiveSimd at hok
+  simp only [forceNat_eq] at hok
+  set tag := w &&& 15
+  cases ht0 : Nat.beq tag 0 with
+  | true =>
+      rw [ht0] at hok; dsimp only at hok
+      set prk := w >>> 4
+      cases hprk_b : natBlt prk (choose2Fast N) with
+      | false => rw [hprk_b] at hok; cases hok
+      | true =>
+          rw [hprk_b] at hok; dsimp only at hok
+          have hprk_lt : prk < choose2Fast N := natBlt_eq_true_iff.mp hprk_b
+          cases hsym : trieGet pairSymTrie18 prk with
+          | none => rw [hsym] at hok; cases hok
+          | some symBit =>
+              rw [hsym] at hok; dsimp only at hok
+              cases huncol : Nat.beq ((rMask ||| bMask) &&& (1 <<< prk)) 0 with
+              | false => rw [huncol] at hok; cases hok
+              | true =>
+                  rw [huncol] at hok; dsimp only at hok
+                  injection hok with hst; subst hst
+                  have hmatRR := symMatSound_or_bit hN hprk_lt hsym hmatR
+                  have hmatBB := symMatSound_or_bit hN hprk_lt hsym hmatB
+                  refine ⟨hmatRR, hmatB, ⟨hmatR, hmatBB, hmats⟩,
+                    pIdx, hnext, hlo, hend, fun hall => ?_⟩
+                  obtain ⟨hpar, hsh, hstack⟩ := himp hall
+                  refine ⟨hpar, hsh, fun hLeft => ?_⟩
+                  refine hstack.of_imp fun hRight G hG hfp => ?_
+                  rcases respectsMasks_branch_or hN hprk_lt hG with hGR | hGB
+                  · exact hLeft G hGR hfp
+                  · exact hRight G hGB hfp
+  | false =>
+      rw [ht0] at hok; dsimp only at hok
+      cases ht1 : Nat.beq tag 1 with
+      | true =>
+          rw [ht1] at hok; dsimp only at hok
+          cases hw1 : Nat.beq w 1 with
+          | false => rw [hw1] at hok; cases hok
+          | true =>
+              rw [hw1] at hok; dsimp only at hok
+              refine finishLeafSimd_sound (curR := rMask) (curB := bMask)
+                hnext hlo hend hmats (fun hall' => ?_) hok
+              have hcur : NodeValid n N nextTrie rMask bMask := by
+                have h0 := hall' 0 (Nat.zero_lt_succ nL)
+                rwa [extract160_snoc_zero hN hmatR.1, extract160_snoc_zero hN hmatB.1] at h0
+              have hall_prev : AllLeavesValid n N nextTrie nL accR accB := by
+                intro l hl
+                have hs := hall' (l + 1) (Nat.succ_lt_succ hl)
+                rwa [extract160_snoc_succ hN hmatR.1, extract160_snoc_succ hN hmatB.1] at hs
+              obtain ⟨hpar, hsh, hstack⟩ := himp hall_prev
+              exact ⟨hpar, hsh, hcur, hstack⟩
+      | false =>
+          rw [ht1] at hok; dsimp only at hok
+          cases ht5 : Nat.beq tag 5 with
+          | true =>
+              rw [ht5] at hok; dsimp only at hok
+              set sw := (w >>> 4) &&& 1
+              set srk := (w >>> 5) &&& 0xfffff
+              set permPack := w >>> 25
+              cases hsrk_b : natBlt srk shIdx with
+              | false => rw [hsrk_b] at hok; cases hok
+              | true =>
+                  rw [hsrk_b] at hok; dsimp only at hok
+                  cases hget_s : trieGet sharedTrie srk with
+                  | none => rw [hget_s] at hok; cases hok
+                  | some target =>
+                      rw [hget_s] at hok; dsimp only at hok
+                      cases hiso_b : checkSubIsoJoint N (choose2Fast N) matR matB
+                          target sw permPack with
+                      | false => rw [hiso_b] at hok; cases hok
+                      | true =>
+                          rw [hiso_b] at hok; dsimp only at hok
+                          refine finishLeafSimd_sound (curR := rMask) (curB := bMask)
+                            hnext hlo hend hmats (fun hall => ?_) hok
+                          obtain ⟨hpar, hsh, hstack⟩ := himp hall
+                          have ht_val := hsh srk (natBlt_eq_true_iff.mp hsrk_b) target hget_s
+                          have hnv : NodeValid n N nextTrie rMask bMask := by
+                            intro G hG hfp
+                            obtain ⟨G', hG', hfp', hiso⟩ :=
+                              checkSubIsoJoint_sound hN hG hmatR hmatB hiso_b
+                            exact nodeOutcome_of_subIso (ht_val G' hG' (hfp'.trans_le hfp)) hiso
+                          exact ⟨hpar, hsh, hnv, hstack⟩
+          | false =>
+              rw [ht5] at hok; dsimp only at hok
+              cases ht6 : Nat.beq tag 6 with
+              | true =>
+                  rw [ht6] at hok; dsimp only at hok
+                  cases hw6 : Nat.beq w 6 with
+                  | false => rw [hw6] at hok; cases hok
+                  | true =>
+                      rw [hw6] at hok; dsimp only at hok
+                      injection hok with hst; subst hst
+                      set gPack := rMask ||| (bMask <<< 153)
+                      have hgR : gRMask18 gPack = rMask := gRMask18_pack_eq hN hmatR.1
+                      have hgB : gBMask18 gPack = bMask := gBMask18_pack_eq hN hmatR.1 hmatB.1
+                      refine ⟨hmatR, hmatB, hmats, pIdx, hnext, hlo, hend, fun hall => ?_⟩
+                      obtain ⟨hpar, hsh, hstack⟩ := himp hall
+                      refine ⟨hpar, hsh, ?_⟩
+                      change NodeValid n N nextTrie rMask bMask →
+                        NodeValid n N nextTrie (gRMask18 gPack) (gBMask18 gPack) ∧
+                        SimdStackInv n N parTrie nextTrie pIdx todo
+                          (gRMask18 gPack) (gBMask18 gPack)
+                      rw [hgR, hgB]
+                      exact fun h => ⟨h, hstack⟩
+              | false =>
+                  rw [ht6] at hok; dsimp only at hok
+                  cases ht2 : Nat.beq tag 2 with
+                  | true =>
+                      rw [ht2] at hok; dsimp only at hok
+                      set sw := (w >>> 4) &&& 1
+                      set tIdx := (w >>> 5) &&& 65535
+                      set permPack := w >>> 21
+                      cases hget_n : trieGet nextTrie tIdx with
+                      | none => rw [hget_n] at hok; cases hok
+                      | some target =>
+                          rw [hget_n] at hok; dsimp only at hok
+                          cases hiso_b : checkSubIsoJoint N (choose2Fast N) matR matB
+                              target sw permPack with
+                          | false => rw [hiso_b] at hok; cases hok
+                          | true =>
+                              rw [hiso_b] at hok; dsimp only at hok
+                              have hnv : NodeValid n N nextTrie rMask bMask := by
+                                intro G hG _
+                                obtain ⟨G', hG', _, hiso⟩ :=
+                                  checkSubIsoJoint_sound hN hG hmatR hmatB hiso_b
+                                exact Or.inr ⟨tIdx, target, hget_n, G', hG', hiso⟩
+                              refine finishLeafSimd_sound (curR := rMask) (curB := bMask)
+                                hnext hlo hend hmats (fun hall => ?_) hok
+                              obtain ⟨hpar, hsh, hstack⟩ := himp hall
+                              exact ⟨hpar, hsh, hnv, hstack⟩
+                  | false =>
+                      rw [ht2] at hok; dsimp only at hok
+                      cases ht3 : Nat.beq tag 3 with
+                      | false => rw [ht3] at hok; cases hok
+                      | true =>
+                          rw [ht3] at hok; dsimp only at hok
+                          cases hp17 : checkPentagon17Word N rMask bMask (w >>> 4) with
+                          | false => rw [hp17] at hok; cases hok
+                          | true =>
+                              rw [hp17] at hok; dsimp only at hok
+                              have h17 : N = 17 := by
+                                unfold checkPentagon17Word at hp17
+                                cases hh : (Nat.beq N 17 && Nat.beq ((w >>> 4) >>> 51) 0)
+                                · rw [hh] at hp17; cases hp17
+                                · rw [Bool.and_eq_true] at hh
+                                  exact Nat.eq_of_beq_eq_true hh.1
+                              have hnv : NodeValid n N nextTrie rMask bMask := by
+                                subst h17
+                                intro G hG _
+                                exact Or.inl ⟨rfl, checkPentagon17Word_sound rfl hG hp17⟩
+                              refine finishLeafSimd_sound (curR := rMask) (curB := bMask)
+                                hnext hlo hend hmats (fun hall => ?_) hok
+                              obtain ⟨hpar, hsh, hstack⟩ := himp hall
+                              exact ⟨hpar, hsh, hnv, hstack⟩
+
+private lemma stepChunkSimd_sound {n N startPar endPar w : ℕ}
+    {parTrie sharedTrie nextTrie : NatTrie} {st st' : SimdChunkState}
+    (hN_eq : N = n + 1) (hN : N ≤ 18)
+    (hinv : SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st)
+    (hok : stepChunkSimd N (choose2Fast n) (choose2Fast N)
+      parTrie sharedTrie nextTrie w st = some st') :
+    SimdChunkStateInv n N startPar endPar parTrie sharedTrie nextTrie st' := by
+  cases st with
+  | active nextP remP rM bM mR mB todo shIdx nL accR accB =>
+      rcases hinv with ⟨hmatR, hmatB, hmats, pIdx, hnext, hlo, hend, himp⟩
+      exact stepActiveSimd_sound hN hnext hlo hend hmatR hmatB hmats himp hok
+  | waiting pIdx remP shIdx nL accR accB =>
+      rcases hinv with ⟨hlo, hend, himp⟩
+      cases remP with
+      | zero => cases hok
+      | succ rem' =>
+          unfold stepChunkSimd at hok; dsimp only at hok
+          cases hget : trieGet parTrie pIdx with
+          | none => rw [hget] at hok; cases hok
+          | some pPack =>
+              rw [hget] at hok; dsimp only at hok
+              simp only [forceNat_eq] at hok
+              set rM := gRMask18 pPack
+              set bM := gBMask18 pPack
+              cases hwf :
+                  (Nat.beq (pPack >>> 306) 0 &&
+                   Nat.beq (rM >>> choose2Fast n) 0 &&
+                   Nat.beq (bM >>> choose2Fast n) 0 &&
+                   Nat.beq (rM &&& bM) 0) with
+              | false => rw [hwf] at hok; cases hok
+              | true =>
+                  rw [hwf] at hok; dsimp only at hok
+                  simp only [Bool.and_eq_true] at hwf
+                  have hr_high : rM >>> choose2Fast n = 0 := Nat.eq_of_beq_eq_true hwf.1.1.2
+                  have hb_high : bM >>> choose2Fast n = 0 := Nat.eq_of_beq_eq_true hwf.1.2
+                  have hcap_le : choose2Fast n ≤ choose2Fast N := choose2Fast_mono (by omega)
+                  have hmatR := buildSymMat_sound hN hcap_le hr_high
+                  have hmatB := buildSymMat_sound hN hcap_le hb_high
+                  refine stepActiveSimd_sound (todo := []) hN rfl hlo (by omega)
+                    hmatR hmatB trivial (fun hall => ?_) hok
+                  obtain ⟨hpar, hsh⟩ := himp hall
+                  exact ⟨hpar, hsh, fun hnv => ⟨pPack, hget, hr_high, hb_high, hnv⟩⟩
+
+private lemma foldTreeThenSimd_sound
+    (inv : SimdChunkState → Prop)
+    (step : ℕ → SimdChunkState → Option SimdChunkState)
+    (finish : SimdChunkState → List (List ℕ) → Bool)
+    (hstep : ∀ w s s', inv s → step w s = some s' → inv s') :
+    ∀ blocks s, inv s → foldTreeThenSimd step finish blocks s = true →
+      ∃ sf rest, inv sf ∧ finish sf rest = true := by
+  intro blocks
+  induction blocks with
+  | nil =>
+      intro s hs hok
+      exact ⟨s, [], hs, hok⟩
+  | cons blk blks ih =>
+      intro s hs hok
+      cases blk with
+      | nil =>
+          exact ⟨s, blks, hs, hok⟩
+      | cons w ws =>
+          have hexp : foldTreeThenSimd step finish ((w :: ws) :: blks) s =
+              Option.casesOn (foldStep18 step (w :: ws) s) false
+                (fun st1 => foldTreeThenSimd step finish blks st1) := rfl
+          rw [hexp] at hok
+          cases h1 : foldStep18 step (w :: ws) s with
+          | none => rw [h1] at hok; cases hok
+          | some st1 =>
+              rw [h1] at hok
+              exact ih st1 (foldStep18_sound inv step hstep (w :: ws) s st1 hs h1) hok
+
+theorem verifyParentChunk18Simd_sound {n startPar numPar startSh endSh : ℕ}
+    {parTrie sharedTrie nextTrie : NatTrie} {allBlocks : List (List ℕ)}
+    (hsh0 : SharedValid n (n + 1) sharedTrie nextTrie startSh)
+    (hok : verifyParentChunk18Simd n startPar numPar startSh endSh
+      parTrie sharedTrie nextTrie allBlocks = true) :
+    n ≤ 17 ∧
+    ParRangeValid n (n + 1) parTrie nextTrie startPar (startPar + numPar) ∧
+    SharedValid n (n + 1) sharedTrie nextTrie endSh := by
+  unfold verifyParentChunk18Simd at hok
+  cases hn_b : Nat.ble n 17 with
+  | false => rw [hn_b] at hok; cases hok
+  | true =>
+      rw [hn_b] at hok; dsimp only at hok
+      simp only [forceNat_eq] at hok
+      have hn17 : n ≤ 17 := natBle_eq_true_iff.mp hn_b
+      have hN18 : n + 1 ≤ 18 := by omega
+      have hinit : SimdChunkStateInv n (n + 1) startPar (startPar + numPar)
+          parTrie sharedTrie nextTrie (.waiting startPar numPar startSh 0 0 0) :=
+        ⟨le_rfl, rfl, fun _ => ⟨ParRangeValid.empty _ _ _ _ _, hsh0⟩⟩
+      obtain ⟨sf, simdBlocks, hsf_inv, hsf_done⟩ :=
+        foldTreeThenSimd_sound
+          (SimdChunkStateInv n (n + 1) startPar (startPar + numPar) parTrie sharedTrie nextTrie)
+          _ (finishChunkSimd (n * (n + 1)) (n + 1) (choose2Fast (n + 1)) (choose3Fast (n + 1)) endSh)
+          (fun w _ _ hi hs => stepChunkSimd_sound rfl hN18 hi hs)
+          allBlocks _ hinit hok
+      cases sf with
+      | active _ _ _ _ _ _ _ _ _ _ _ => cases hsf_done
+      | waiting nextP remP shEnd nL accR accB =>
+          unfold finishChunkSimd at hsf_done
+          dsimp only at hsf_done
+          cases hhdr : (Nat.beq remP 0 && Nat.beq shEnd endSh) with
+          | false => rw [hhdr] at hsf_done; cases hsf_done
+          | true =>
+              rw [hhdr] at hsf_done; dsimp only at hsf_done
+              rw [Bool.and_eq_true] at hhdr
+              have hrem0 : remP = 0 := Nat.eq_of_beq_eq_true hhdr.1
+              have hsh_eq : shEnd = endSh := Nat.eq_of_beq_eq_true hhdr.2
+              subst hrem0; subst hsh_eq
+              have hall : AllLeavesValid n (n + 1) nextTrie nL accR accB := by
+                intro l hl G hG hfp
+                exact (verifySingleBatchSimd_sound hN18 hsf_done l hl G hG hfp).elim
+              rcases hsf_inv with ⟨_, hend, himp⟩
+              rw [Nat.add_zero] at hend
+              subst hend
+              obtain ⟨hpar, hsh_end⟩ := himp hall
+              exact ⟨hn17, hpar, hsh_end⟩
+
 /-- **Master Shard-Tree Soundness (`parentSeqVerified_sound`)**: any `ParentSeqVerified` proof
 starting from `SharedValid ... sh0` yields `ParRangeValid ... s (s + c)` and `SharedValid ... sh1`. -/
 theorem parentSeqVerified_sound {n s c sh0 sh1 : ℕ} {parTrie sharedTrie nextTrie : NatTrie}
@@ -763,6 +1211,10 @@ theorem parentSeqVerified_sound {n s c sh0 sh1 : ℕ} {parTrie sharedTrie nextTr
   | leaf hex =>
       rcases hex with ⟨blks, hok⟩
       obtain ⟨_, hpar, hsh1⟩ := verifyParentChunk18_sound hsh0 hok
+      exact ⟨hpar, hsh1⟩
+  | leafSimd hex =>
+      rcases hex with ⟨blks, hok⟩
+      obtain ⟨_, hpar, hsh1⟩ := verifyParentChunk18Simd_sound hsh0 hok
       exact ⟨hpar, hsh1⟩
   | join _ _ hs hc ih1 ih2 =>
       subst hs; subst hc

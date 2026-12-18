@@ -30,23 +30,7 @@ namespace Erdos76
 
 section SWARAndTries
 
-lemma trieGet_eq_get? (t : NatTrie) (idx : ℕ) : trieGet t idx = t.get? idx := by
-  induction t generalizing idx with
-  | empty => rfl
-  | leaf v =>
-      cases idx <;> rfl
-  | node v l r ihl ihr =>
-      cases idx with
-      | zero => rfl
-      | succ m =>
-          change @Bool.casesOn (fun _ => Option Nat) (Nat.beq (m &&& 1) 0)
-            (trieGet r (m >>> 1)) (trieGet l (m >>> 1)) = (NatTrie.node v l r).get? (m + 1)
-          unfold NatTrie.get?
-          cases hb : Nat.beq (m &&& 1) 0
-          · dsimp only
-            rw [forceNat_eq, ihr]
-          · dsimp only
-            rw [forceNat_eq, ihl]
+lemma trieGet_eq_get? (t : NatTrie) (idx : ℕ) : trieGet t idx = t.get? idx := rfl
 
 lemma packSlots_sub {B M : ℕ} {f g : ℕ → ℕ} (hfg : ∀ i < M, g i ≤ f i) :
     packSlots B M (fun i ↦ f i - g i) = packSlots B M f - packSlots B M g := by

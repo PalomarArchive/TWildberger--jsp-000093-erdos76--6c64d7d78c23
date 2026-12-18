@@ -153,16 +153,17 @@ elab "kernel_def_compile_nat_trie " id:ident " := " "[" ns:num,* "]" : command =
       safety := .safe
     })
 
-/-- `O(log₂ N)` pure-constructor lookup in `NatTrie` (`≤ 15` steps for `N ≤ 32,767`, zero thunks). -/
-def NatTrie.get? : NatTrie → Nat → Option Nat
-  | .empty, _ => none
-  | .leaf v, 0 => some v
-  | .leaf _, _ + 1 => none
-  | .node v _ _, 0 => some v
-  | .node _ l r, n + 1 =>
-      match Nat.beq (n &&& 1) 0 with
-      | true => forceNat (n >>> 1) fun n' => NatTrie.get? l n'
-      | false => forceNat (n >>> 1) fun n' => NatTrie.get? r n'
+/-- `O(log₂ N)` pure-constructor lookup in `NatTrie` (`≤ 15` steps for `N ≤ 32,767`, zero `brecOn` closures). -/
+noncomputable def NatTrie.get? (t : NatTrie) (idx : Nat) : Option Nat :=
+  @NatTrie.rec (fun _ => Nat → Option Nat)
+    (fun _ => none)
+    (fun v n => @Nat.casesOn (fun _ => Option Nat) n (some v) (fun _ => none))
+    (fun v _ _ ihl ihr n =>
+      @Nat.casesOn (fun _ => Option Nat) n (some v) (fun m =>
+        @Bool.casesOn (fun _ => Option Nat) (Nat.beq (m &&& 1) 0)
+          (ihr (m >>> 1))
+          (ihl (m >>> 1))))
+    t idx
 
 /-- Division-free co-lexicographic rank of `{lo, hi}` (`0 ≤ lo < hi`): `((hi * (hi - 1)) >>> 1) + lo`! -/
 @[inline] def pairRankOrd (lo hi : Nat) : Nat :=
