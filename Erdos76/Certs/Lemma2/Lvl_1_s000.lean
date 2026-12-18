@@ -2,18 +2,19 @@ module
 
 public import Erdos76.Lemma2RangeProps
 public import Erdos76.Certs.Lemma2.Layers
+meta import Erdos76.ZHex
 
 @[expose] public section
 
 namespace Erdos76.Certs.Lemma2
 
-open Erdos76.CertStream Erdos76.Lemma2Checker
+open Erdos76.CertStream Erdos76.Lemma2Checker Erdos76.ZHex
 
 set_option maxRecDepth 200000
 
 kernel_exists_blocks_true lvl_1_s000_ok_c0 :
     (verifyParentChunk18Simd 1 0 1 0 0 layer1 shared1 layer2) :=
-  (raw_nat_blocks [raw_nat_block_item [0x0, 0x4000002, 0x4000012], raw_nat_block_item []])
+  (zhex_blocks "0,4L2,4K12;!")
 
 theorem lvl_1_s000_ok : ParentSeqVerified 1 layer1 shared1 layer2 0 1 0 0 :=
   
