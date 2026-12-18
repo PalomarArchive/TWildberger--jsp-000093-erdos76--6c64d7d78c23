@@ -232,7 +232,7 @@ kernel_def_compile_nat_trie hi16Trie13 := [0x0, 0x8000, 0x80008000, 0x8000800080
 are `0`. -/
 def checkPackedEdgeLoads : Nat → Nat → Nat → Bool
   | 0, _, loadsPack => Nat.beq loadsPack 0
-  | rem + 1, denom, loadsPack =>
+  | .succ rem, denom, loadsPack =>
       match Nat.ble (loadsPack &&& 65535) denom with
       | true =>
           forceNat (loadsPack >>> 16) fun lp' =>
@@ -240,16 +240,16 @@ def checkPackedEdgeLoads : Nat → Nat → Nat → Bool
       | false => false
 
 /-- Accumulate `rem` 9-bit triangle ranks from `ranksPack` in one constant-weight group, strictly
-forcing `ranksPack >>> 9`, `grpAdd'`, and `seenMask'` via `forceNat`. -/
+forcing `ranksPack >>> 9` and `seenMask'` per triangle and `grpAdd` once on group completion. -/
 noncomputable def loopLPGroupRanks (maxTriRk edgeMask rem rp grpAdd seenMask : Nat) :
     Option (Nat × Nat) :=
   @Nat.rec (fun _ => Nat → Nat → Nat → Option (Nat × Nat))
     (fun rp grpAdd seenMask =>
       match Nat.beq rp 0 with
-      | true => some (grpAdd, seenMask)
+      | true => forceNat grpAdd fun grpAddOut => some (grpAddOut, seenMask)
       | false => none)
     (fun _ ih rp grpAdd seenMask =>
-      forceNat (rp &&& 511) fun rk =>
+      let rk := rp &&& 511
       match Nat.ble maxTriRk rk || !Nat.beq ((seenMask >>> rk) &&& 1) 0 with
       | true => none
       | false =>
@@ -260,16 +260,17 @@ noncomputable def loopLPGroupRanks (maxTriRk edgeMask rem rp grpAdd seenMask : N
               | false => none
               | true =>
                   forceNat (rp >>> 9) fun rp' =>
-                  forceNat (grpAdd + triLoadAdd tPack) fun grpAdd' =>
                   forceNat (seenMask ||| (1 <<< rk)) fun seenMask' =>
-                  ih rp' grpAdd' seenMask')
+                  ih rp' (grpAdd + triLoadAdd tPack) seenMask')
     rem rp grpAdd seenMask
 
-/-- Accumulate `gRem` constant-weight group words `w | (cnt << 16) | (ranksPack << 32)`. -/
+/-- Accumulate `gRem` constant-weight group words `w | (cnt << 16) | (ranksPack << 32)`, forcing
+1,248-bit `loadsPack` once upon completion. -/
 noncomputable def loopLPGroupsWord (denom maxTriRk edgeMask gRem loadsPack sumW seenMask : Nat)
     (cs : List Nat) : Option (Nat × Nat × List Nat) :=
   @Nat.rec (fun _ => Nat → Nat → Nat → List Nat → Option (Nat × Nat × List Nat))
-    (fun loadsPack sumW _ cs => some (loadsPack, sumW, cs))
+    (fun loadsPack sumW _ cs =>
+      forceNat loadsPack fun lpOut => some (lpOut, sumW, cs))
     (fun _ ih loadsPack sumW seenMask cs =>
       match cs with
       | [] => none
@@ -287,8 +288,7 @@ noncomputable def loopLPGroupsWord (denom maxTriRk edgeMask gRem loadsPack sumW 
                   match natBlt 21845 sumW' with
                   | true => none
                   | false =>
-                      forceNat (loadsPack + w * grpAdd) fun loadsPack' =>
-                      ih loadsPack' sumW' seenMask' cs1)
+                      ih (loadsPack + w * grpAdd) sumW' seenMask' cs1)
     gRem loadsPack sumW seenMask cs
 
 /-- Verify one LP certificate on `gPack` at `expectedGIdx` from `List Nat`. -/

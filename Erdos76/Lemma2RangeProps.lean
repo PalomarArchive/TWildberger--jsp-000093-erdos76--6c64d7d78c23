@@ -538,26 +538,619 @@ theorem trieGetFuel_eq {k : Nat} :
               rw [forceNat_eq, ih r (m >>> 1) hm_sh, ih l (m >>> 1) hm_sh]
 
 theorem trieGetFast_eq (t : NatTrie) (idx : Nat) :
-    trieGetFast t idx = trieGet t idx := by
-  unfold trieGetFast
-  cases hb : Nat.ble 262144 idx with
-  | true => rfl
-  | false =>
-      have hnot : ¬ (262144 ≤ idx) := by rw [← Nat.ble_eq]; simp [hb]
-      have hlt : idx < 2 ^ 18 := by
-        have h18 : (2 : Nat) ^ 18 = 262144 := by decide
-        omega
-      exact trieGetFuel_eq t idx hlt
+    trieGetFast t idx = trieGet t idx :=
+  rfl
 
 theorem buildSymMatV4_eq (cap mask0 : Nat) :
     buildSymMatV4 cap mask0 = buildSymMat cap mask0 := by
   unfold buildSymMatV4 buildSymMat
   simp only [forceNat_eq, trieGetFast_eq]
 
+private theorem one_testBit_succ (d : Nat) : (1 : Nat).testBit (d + 1) = false := by
+  have hpow : 1 < 2 ^ (d + 1) := by
+    induction d with
+    | zero => decide
+    | succ d' ih => rw [Nat.pow_succ]; omega
+  have hsh : (1 : Nat) >>> (d + 1) = 0 := by
+    rw [Nat.shiftRight_eq_div_pow]
+    exact Nat.div_eq_of_lt hpow
+  have htb := congrArg (fun x => x.testBit 0) hsh
+  rw [Nat.testBit_shiftRight, Nat.add_zero] at htb
+  exact htb
+
+private theorem one_shiftLeft_testBit (b k : Nat) :
+    (1 <<< b).testBit k = decide (k = b) := by
+  rw [Nat.testBit_shiftLeft]
+  by_cases hge : k ≥ b
+  · by_cases heq : k = b
+    · subst heq
+      have hsub : k - k = 0 := Nat.sub_self k
+      simp [hsub]
+    · have hgt : k - b = (k - b - 1) + 1 := by omega
+      rw [hgt, one_testBit_succ]
+      simp [heq]
+  · have hne : k ≠ b := by omega
+    simp [hge, hne]
+
+private def col0Spec : Nat → Nat
+  | 0 => 0
+  | w + 1 => col0Spec w ||| (1 <<< (18 * w))
+
+private theorem col0Mask18_eq_spec : col0Mask18 = col0Spec 18 := rfl
+
+private theorem col0Spec_testBit (w k : Nat) :
+    (col0Spec w).testBit k = (decide (k < 18 * w) && decide (k % 18 = 0)) := by
+  induction w with
+  | zero =>
+      change (0 : Nat).testBit k = (decide (k < 0) && decide (k % 18 = 0))
+      simp [Nat.zero_testBit]
+  | succ w' ih =>
+      unfold col0Spec
+      rw [Nat.testBit_or, ih, one_shiftLeft_testBit]
+      by_cases hlt : k < 18 * w'
+      · have hlt2 : k < 18 * (w' + 1) := by omega
+        have hne : k ≠ 18 * w' := by omega
+        simp [hlt, hlt2, hne]
+      · by_cases heq : k = 18 * w'
+        · subst heq
+          have hlt2 : 18 * w' < 18 * (w' + 1) := by omega
+          have hmod : (18 * w') % 18 = 0 := by omega
+          simp [hlt, hlt2, hmod]
+        · by_cases hlt2 : k < 18 * (w' + 1)
+          · have hmod : k % 18 ≠ 0 := by omega
+            simp [hlt, heq, hlt2, hmod]
+          · simp [hlt, heq, hlt2]
+
+private theorem col0_col_extract (m pu u pv u' : Nat)
+    (_hpu : pu < 18) (hu : u < 18) (hpv : pv < 18) (hu' : u' < 18) :
+    ((((m >>> pu) &&& col0Mask18) <<< u).testBit (18 * pv + u')) =
+      (decide (u' = u) && m.testBit (18 * pv + pu)) := by
+  rw [Nat.testBit_shiftLeft, Nat.testBit_and, Nat.testBit_shiftRight,
+      col0Mask18_eq_spec, col0Spec_testBit]
+  by_cases heq : u' = u
+  · subst heq
+    have hge : 18 * pv + u' ≥ u' := by omega
+    have hsub : (18 * pv + u') - u' = 18 * pv := by omega
+    have hlt : 18 * pv < 18 * 18 := by omega
+    have hmod : (18 * pv) % 18 = 0 := by omega
+    have hadd : pu + 18 * pv = 18 * pv + pu := by omega
+    simp [hge, hsub, hlt, hmod, hadd]
+  · by_cases hge : 18 * pv + u' ≥ u
+    · have hmod : ((18 * pv + u') - u) % 18 ≠ 0 := by omega
+      simp [heq, hge, hmod]
+    · simp [heq, hge]
+
+private theorem shiftRight_add_eq (x a b : Nat) :
+    (x >>> a) >>> b = x >>> (a + b) := by
+  apply Nat.eq_of_testBit_eq
+  intro k
+  simp only [Nat.testBit_shiftRight]
+  congr 1
+  omega
+
+private noncomputable def checkPermGo (N rem pp seen : Nat) : Bool :=
+  @Nat.rec (fun _ => Nat → Nat → Bool)
+    (fun pp seen => Nat.beq seen ((1 <<< N) - 1) && Nat.beq pp 0)
+    (fun _ ih pp seen =>
+      forceNat (pp &&& 31) fun pi =>
+      @Bool.casesOn (fun _ => Bool) (natBlt pi N)
+        false
+        (forceNat (pp >>> 5) fun pp' =>
+         forceNat (seen ||| (1 <<< pi)) fun seen' =>
+         ih pp' seen'))
+    rem pp seen
+
+private theorem gatherCols18Go_of_perm_false {N mR mB rem : Nat} :
+    ∀ {u pp seen cR cB : Nat},
+      checkPermGo N rem pp seen = false →
+      gatherCols18Go N mR mB rem u pp seen cR cB = .bad := by
+  induction rem with
+  | zero =>
+      intro u pp seen cR cB hfalse
+      change @Bool.casesOn (fun _ => ColPermRes) (checkPermGo N 0 pp seen) .bad _ = .bad
+      rw [hfalse]
+  | succ r ih =>
+      intro u pp seen cR cB hfalse
+      have h1 : checkPermGo N (r + 1) pp seen =
+          (forceNat (pp &&& 31) fun pi =>
+           @Bool.casesOn (fun _ => Bool) (natBlt pi N)
+             false
+             (forceNat (pp >>> 5) fun pp' =>
+              forceNat (seen ||| (1 <<< pi)) fun seen' =>
+              checkPermGo N r pp' seen')) := rfl
+      have h2 : gatherCols18Go N mR mB (r + 1) u pp seen cR cB =
+          (forceNat (pp &&& 31) fun pu =>
+           @Bool.casesOn (fun _ => ColPermRes) (natBlt pu N)
+             .bad
+             (forceNat (u + 1) fun u1 =>
+              forceNat (pp >>> 5) fun pp1 =>
+              forceNat (seen ||| (1 <<< pu)) fun seen1 =>
+              gatherCols18Go N mR mB r u1 pp1 seen1
+                (cR ||| (((mR >>> pu) &&& col0Mask18) <<< u))
+                (cB ||| (((mB >>> pu) &&& col0Mask18) <<< u)))) := rfl
+      rw [h1] at hfalse
+      rw [h2]
+      simp only [forceNat_eq] at hfalse ⊢
+      cases hblt : natBlt (pp &&& 31) N with
+      | false => rfl
+      | true =>
+          rw [hblt] at hfalse
+          dsimp only at hfalse ⊢
+          exact ih hfalse
+
+private theorem gatherCols18Go_of_perm_true {N mR mB rem : Nat} (hN : N ≤ 18) :
+    ∀ {u pp seen cR cB : Nat},
+      u + rem = N →
+      (∀ pv < 18, ∀ u', u ≤ u' → u' < 18 →
+        cR.testBit (18 * pv + u') = false ∧ cB.testBit (18 * pv + u') = false) →
+      checkPermGo N rem pp seen = true →
+      ∃ cR' cB',
+        gatherCols18Go N mR mB rem u pp seen cR cB = .ok cR' cB' ∧
+        (∀ i < rem, ((pp >>> (5 * i)) &&& 31) < N) ∧
+        (∀ pv < 18, ∀ u' < N,
+          cR'.testBit (18 * pv + u') =
+            if u' < u then cR.testBit (18 * pv + u')
+            else mR.testBit (18 * pv + ((pp >>> (5 * (u' - u))) &&& 31))) ∧
+        (∀ pv < 18, ∀ u' < N,
+          cB'.testBit (18 * pv + u') =
+            if u' < u then cB.testBit (18 * pv + u')
+            else mB.testBit (18 * pv + ((pp >>> (5 * (u' - u))) &&& 31))) := by
+  induction rem with
+  | zero =>
+      intro u pp seen cR cB hu _ htrue
+      have h2 : gatherCols18Go N mR mB 0 u pp seen cR cB =
+          @Bool.casesOn (fun _ => ColPermRes) (checkPermGo N 0 pp seen) .bad
+            (forceNat cR fun cROut => forceNat cB fun cBOut => .ok cROut cBOut) := rfl
+      rw [h2, htrue]
+      dsimp only
+      simp only [forceNat_eq]
+      refine ⟨cR, cB, rfl, fun _ hi => by omega, ?_, ?_⟩
+      · intro pv _ u' hu'
+        have hlt : u' < u := by omega
+        simp [hlt]
+      · intro pv _ u' hu'
+        have hlt : u' < u := by omega
+        simp [hlt]
+  | succ r ih =>
+      intro u pp seen cR cB hu hclear htrue
+      have h1 : checkPermGo N (r + 1) pp seen =
+          (forceNat (pp &&& 31) fun pi =>
+           @Bool.casesOn (fun _ => Bool) (natBlt pi N)
+             false
+             (forceNat (pp >>> 5) fun pp' =>
+              forceNat (seen ||| (1 <<< pi)) fun seen' =>
+              checkPermGo N r pp' seen')) := rfl
+      have h2 : gatherCols18Go N mR mB (r + 1) u pp seen cR cB =
+          (forceNat (pp &&& 31) fun pu =>
+           @Bool.casesOn (fun _ => ColPermRes) (natBlt pu N)
+             .bad
+             (forceNat (u + 1) fun u1 =>
+              forceNat (pp >>> 5) fun pp1 =>
+              forceNat (seen ||| (1 <<< pu)) fun seen1 =>
+              gatherCols18Go N mR mB r u1 pp1 seen1
+                (cR ||| (((mR >>> pu) &&& col0Mask18) <<< u))
+                (cB ||| (((mB >>> pu) &&& col0Mask18) <<< u)))) := rfl
+      rw [h1] at htrue
+      rw [h2]
+      simp only [forceNat_eq] at htrue ⊢
+      cases hblt : natBlt (pp &&& 31) N with
+      | false => rw [hblt] at htrue; cases htrue
+      | true =>
+          rw [hblt] at htrue
+          dsimp only at htrue ⊢
+          have hpu_N : (pp &&& 31) < N := natBlt_eq_true_iff.mp hblt
+          have hpu_18 : (pp &&& 31) < 18 := by omega
+          have hu_18 : u < 18 := by omega
+          let cR1 := cR ||| (((mR >>> (pp &&& 31)) &&& col0Mask18) <<< u)
+          let cB1 := cB ||| (((mB >>> (pp &&& 31)) &&& col0Mask18) <<< u)
+          have hclear1 : ∀ pv < 18, ∀ u', u + 1 ≤ u' → u' < 18 →
+              cR1.testBit (18 * pv + u') = false ∧ cB1.testBit (18 * pv + u') = false := by
+            intro pv hpv u' hge hu'18
+            have hne : u' ≠ u := by omega
+            have hc0 := hclear pv hpv u' (by omega) hu'18
+            dsimp [cR1, cB1]
+            rw [Nat.testBit_or, Nat.testBit_or,
+                col0_col_extract mR (pp &&& 31) u pv u' hpu_18 hu_18 hpv hu'18,
+                col0_col_extract mB (pp &&& 31) u pv u' hpu_18 hu_18 hpv hu'18]
+            simp [hne, hc0.1, hc0.2]
+          rcases ih (u := u + 1) (cR := cR1) (cB := cB1) (by omega) hclear1 htrue with
+            ⟨cR', cB', hok, hperm, hbitR, hbitB⟩
+          refine ⟨cR', cB', hok, ?_, ?_, ?_⟩
+          · intro i hi
+            cases i with
+            | zero => simpa using hpu_N
+            | succ j =>
+                have hj := hperm j (by omega)
+                rw [shiftRight_add_eq] at hj
+                have h5 : 5 + 5 * j = 5 * (j + 1) := by omega
+                rwa [h5] at hj
+          · intro pv hpv u' hu'
+            rw [hbitR pv hpv u' hu']
+            have hu'_18 : u' < 18 := by omega
+            by_cases hlt1 : u' < u + 1
+            · simp only [hlt1, ↓reduceIte]
+              dsimp [cR1]
+              rw [Nat.testBit_or, col0_col_extract mR (pp &&& 31) u pv u' hpu_18 hu_18 hpv hu'_18]
+              by_cases hlt0 : u' < u
+              · have hne : u' ≠ u := by omega
+                simp [hlt0, hne]
+              · have heq : u' = u := by omega
+                subst heq
+                have hc0 := (hclear pv hpv u' (Nat.le_refl u') hu_18).1
+                have hsub : u' - u' = 0 := Nat.sub_self u'
+                simp [hlt0, hc0, hsub]
+            · have hnot0 : ¬ (u' < u) := by omega
+              simp only [hlt1, hnot0, ↓reduceIte]
+              rw [shiftRight_add_eq]
+              have h5 : 5 + 5 * (u' - (u + 1)) = 5 * (u' - u) := by omega
+              rw [h5]
+          · intro pv hpv u' hu'
+            rw [hbitB pv hpv u' hu']
+            have hu'_18 : u' < 18 := by omega
+            by_cases hlt1 : u' < u + 1
+            · simp only [hlt1, ↓reduceIte]
+              dsimp [cB1]
+              rw [Nat.testBit_or, col0_col_extract mB (pp &&& 31) u pv u' hpu_18 hu_18 hpv hu'_18]
+              by_cases hlt0 : u' < u
+              · have hne : u' ≠ u := by omega
+                simp [hlt0, hne]
+              · have heq : u' = u := by omega
+                subst heq
+                have hc0 := (hclear pv hpv u' (Nat.le_refl u') hu_18).2
+                have hsub : u' - u' = 0 := Nat.sub_self u'
+                simp [hlt0, hc0, hsub]
+            · have hnot0 : ¬ (u' < u) := by omega
+              simp only [hlt1, hnot0, ↓reduceIte]
+              rw [shiftRight_add_eq]
+              have h5 : 5 + 5 * (u' - (u + 1)) = 5 * (u' - u) := by omega
+              rw [h5]
+
+private theorem and_one_eq_testBit (x : Nat) :
+    Nat.beq (x &&& 1) 0 = !x.testBit 0 ∧ Nat.beq (x &&& 1) 1 = x.testBit 0 := by
+  have h1 : (1 : Nat) = 2 ^ 1 - 1 := rfl
+  have htb : (x &&& 1).testBit 0 = x.testBit 0 := by
+    rw [Nat.testBit_and]; change (x.testBit 0 && true) = x.testBit 0; simp
+  have hlt : (x &&& 1) < 2 := by
+    rw [h1, Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt x (by decide)
+  have hcases : x &&& 1 = 0 ∨ x &&& 1 = 1 := by omega
+  rcases hcases with h0 | h1v
+  · rw [h0] at htb
+    have hx : x.testBit 0 = false := by
+      have hz : (0 : Nat).testBit 0 = false := by decide
+      exact htb.symm.trans hz
+    rw [h0, hx]; decide
+  · rw [h1v] at htb
+    have hx : x.testBit 0 = true := by
+      have ho : (1 : Nat).testBit 0 = true := by decide
+      exact htb.symm.trans ho
+    rw [h1v, hx]; decide
+
+private theorem beq_and_self_iff_testBit (rm row : Nat) :
+    Nat.beq (rm &&& row) rm = true ↔ ∀ k, rm.testBit k = true → row.testBit k = true := by
+  constructor
+  · intro hbeq k hk
+    have heq := Nat.eq_of_beq_eq_true hbeq
+    have htk := congrArg (fun x => x.testBit k) heq
+    rw [Nat.testBit_and, hk, Bool.true_and] at htk
+    exact htk
+  · intro hall
+    have heq : rm &&& row = rm := by
+      apply Nat.eq_of_testBit_eq
+      intro k
+      rw [Nat.testBit_and]
+      cases hk : rm.testBit k with
+      | false => rfl
+      | true => rw [hall k hk]; rfl
+    rw [heq]
+    exact Nat.beq_refl rm
+
+private theorem checkRowJointU_iff (sRowR sRowB w : Nat) :
+    ∀ (pp rmR rmB : Nat),
+      (∀ k, w ≤ k → rmR.testBit k = false ∧ rmB.testBit k = false) →
+      (checkRowJointU sRowR sRowB w pp rmR rmB = true ↔
+        ∀ u < w,
+          (rmR.testBit u = true → sRowR.testBit ((pp >>> (5 * u)) &&& 31) = true) ∧
+          (rmB.testBit u = true → sRowB.testBit ((pp >>> (5 * u)) &&& 31) = true)) := by
+  induction w with
+  | zero =>
+      intro pp rmR rmB _
+      change true = true ↔ _
+      simp
+  | succ w' ih =>
+      intro pp rmR rmB hhigh
+      have hs : checkRowJointU sRowR sRowB (w' + 1) pp rmR rmB =
+          @Bool.casesOn (fun _ => Bool) (Nat.beq (rmR ||| rmB) 0)
+            (forceNat (pp &&& 31) fun pu =>
+             forceNat (pp >>> 5) fun pp' =>
+             forceNat (rmR >>> 1) fun rmR' =>
+             forceNat (rmB >>> 1) fun rmB' =>
+             @Bool.casesOn (fun _ => Bool)
+               ((Nat.beq (rmR &&& 1) 0 || Nat.beq ((sRowR >>> pu) &&& 1) 1) &&
+                (Nat.beq (rmB &&& 1) 0 || Nat.beq ((sRowB >>> pu) &&& 1) 1))
+               false
+               (checkRowJointU sRowR sRowB w' pp' rmR' rmB'))
+            true := rfl
+      rw [hs]
+      cases hor : Nat.beq (rmR ||| rmB) 0 with
+      | true =>
+          have h0 := Nat.eq_of_beq_eq_true hor
+          dsimp only
+          simp only [true_iff]
+          intro u _
+          have htk := congrArg (fun x => x.testBit u) h0
+          rw [Nat.testBit_or, Nat.zero_testBit] at htk
+          cases hr : rmR.testBit u <;> cases hb : rmB.testBit u <;> simp_all
+      | false =>
+          dsimp only
+          simp only [forceNat_eq]
+          rw [(and_one_eq_testBit rmR).1, (and_one_eq_testBit rmB).1,
+              (and_one_eq_testBit (sRowR >>> (pp &&& 31))).2,
+              (and_one_eq_testBit (sRowB >>> (pp &&& 31))).2,
+              Nat.testBit_shiftRight, Nat.testBit_shiftRight, Nat.add_zero, Nat.add_zero]
+          have hhigh' : ∀ k, w' ≤ k →
+              (rmR >>> 1).testBit k = false ∧ (rmB >>> 1).testBit k = false := by
+            intro k hk
+            rw [Nat.testBit_shiftRight, Nat.testBit_shiftRight,
+                show 1 + k = k + 1 by omega]
+            exact hhigh (k + 1) (by omega)
+          have hih := ih (pp >>> 5) (rmR >>> 1) (rmB >>> 1) hhigh'
+          cases h0ok : ((!rmR.testBit 0 || sRowR.testBit (pp &&& 31)) &&
+                        (!rmB.testBit 0 || sRowB.testBit (pp &&& 31))) with
+          | false =>
+              dsimp only
+              simp only [Bool.false_eq_true, false_iff]
+              intro hall
+              obtain ⟨hR0, hB0⟩ := hall 0 (by omega)
+              simp only [Nat.mul_zero, Nat.shiftRight_zero] at hR0 hB0
+              cases hr0 : rmR.testBit 0 <;> cases hb0 : rmB.testBit 0 <;>
+                simp_all
+          | true =>
+              dsimp only
+              rw [hih]
+              constructor
+              · intro hrest u hu
+                cases u with
+                | zero =>
+                    simp only [Nat.mul_zero, Nat.shiftRight_zero]
+                    cases hr0 : rmR.testBit 0 <;> cases hb0 : rmB.testBit 0 <;>
+                      simp_all
+                | succ u' =>
+                    obtain ⟨hRu, hBu⟩ := hrest u' (by omega)
+                    rw [Nat.testBit_shiftRight, show 1 + u' = u' + 1 by omega] at hRu hBu
+                    rw [shiftRight_add_eq, show 5 + 5 * u' = 5 * (u' + 1) by omega] at hRu hBu
+                    exact ⟨hRu, hBu⟩
+              · intro hall u' hu'
+                obtain ⟨hRu, hBu⟩ := hall (u' + 1) (by omega)
+                rw [Nat.testBit_shiftRight, Nat.testBit_shiftRight,
+                    show 1 + u' = u' + 1 by omega, shiftRight_add_eq,
+                    show 5 + 5 * u' = 5 * (u' + 1) by omega]
+                exact ⟨hRu, hBu⟩
+
+private noncomputable def checkMasksJointGo (mR mB permPack rem v ppV tR tB : Nat) : Bool :=
+  @Nat.rec (fun _ => Nat → Nat → Nat → Nat → Bool)
+    (fun _ _ tR tB => Nat.beq (tR ||| tB) 0)
+    (fun _ ih v ppV tR tB =>
+      @Bool.casesOn (fun _ => Bool) (Nat.beq (tR ||| tB) 0)
+        (forceNat ((1 <<< v) - 1) fun rowBits =>
+         forceNat (tR &&& rowBits) fun rmR =>
+         forceNat (tB &&& rowBits) fun rmB =>
+         forceNat (tR >>> v) fun tR' =>
+         forceNat (tB >>> v) fun tB' =>
+         forceNat (v + 1) fun v1 =>
+         forceNat (ppV >>> 5) fun ppV' =>
+         @Bool.casesOn (fun _ => Bool) (Nat.beq (rmR ||| rmB) 0)
+           (forceNat (ppV &&& 31) fun pv =>
+            forceNat ((mR >>> (18 * pv)) &&& 0x3ffff) fun sRowR =>
+            forceNat ((mB >>> (18 * pv)) &&& 0x3ffff) fun sRowB =>
+            @Bool.casesOn (fun _ => Bool) (checkRowJointU sRowR sRowB v permPack rmR rmB)
+              false
+              (ih v1 ppV' tR' tB'))
+           (ih v1 ppV' tR' tB'))
+        true)
+    rem v ppV tR tB
+
+private theorem checkMasksSWAR18Go_eq {N mR mB cR cB permPack rem : Nat}
+    (hN : N ≤ 18)
+    (hperm : ∀ i < N, ((permPack >>> (5 * i)) &&& 31) < N)
+    (hcolR : ∀ pv < 18, ∀ u < N,
+      cR.testBit (18 * pv + u) = mR.testBit (18 * pv + ((permPack >>> (5 * u)) &&& 31)))
+    (hcolB : ∀ pv < 18, ∀ u < N,
+      cB.testBit (18 * pv + u) = mB.testBit (18 * pv + ((permPack >>> (5 * u)) &&& 31))) :
+    ∀ {v ppV tR tB : Nat},
+      (rem = 0 ∨ v + rem = N) →
+      ppV = permPack >>> (5 * v) →
+      checkMasksSWAR18Go cR cB rem v ppV tR tB =
+        checkMasksJointGo mR mB permPack rem v ppV tR tB := by
+  induction rem with
+  | zero => intros; rfl
+  | succ r ih =>
+      intro v ppV tR tB hv hppV
+      have hv_eq : v + (r + 1) = N := by
+        rcases hv with h0 | h1
+        · omega
+        · exact h1
+      have hv_N : v < N := by omega
+      have h1 : checkMasksSWAR18Go cR cB (r + 1) v ppV tR tB =
+          @Bool.casesOn (fun _ => Bool) (Nat.beq (tR ||| tB) 0)
+            (forceNat ((1 <<< v) - 1) fun rowBits =>
+             forceNat (tR &&& rowBits) fun rmR =>
+             forceNat (tB &&& rowBits) fun rmB =>
+             forceNat (tR >>> v) fun tR1 =>
+             forceNat (tB >>> v) fun tB1 =>
+             forceNat (v + 1) fun v1 =>
+             forceNat (ppV >>> 5) fun ppV1 =>
+             @Bool.casesOn (fun _ => Bool) (Nat.beq (rmR ||| rmB) 0)
+               (let sh := 18 * (ppV &&& 31)
+                @Bool.casesOn (fun _ => Bool)
+                  (Nat.beq (rmR &&& (cR >>> sh)) rmR && Nat.beq (rmB &&& (cB >>> sh)) rmB)
+                  false
+                  (checkMasksSWAR18Go cR cB r v1 ppV1 tR1 tB1))
+               (checkMasksSWAR18Go cR cB r v1 ppV1 tR1 tB1))
+            true := rfl
+      have h2 : checkMasksJointGo mR mB permPack (r + 1) v ppV tR tB =
+          @Bool.casesOn (fun _ => Bool) (Nat.beq (tR ||| tB) 0)
+            (forceNat ((1 <<< v) - 1) fun rowBits =>
+             forceNat (tR &&& rowBits) fun rmR =>
+             forceNat (tB &&& rowBits) fun rmB =>
+             forceNat (tR >>> v) fun tR' =>
+             forceNat (tB >>> v) fun tB' =>
+             forceNat (v + 1) fun v1 =>
+             forceNat (ppV >>> 5) fun ppV' =>
+             @Bool.casesOn (fun _ => Bool) (Nat.beq (rmR ||| rmB) 0)
+               (forceNat (ppV &&& 31) fun pv =>
+                forceNat ((mR >>> (18 * pv)) &&& 0x3ffff) fun sRowR =>
+                forceNat ((mB >>> (18 * pv)) &&& 0x3ffff) fun sRowB =>
+                @Bool.casesOn (fun _ => Bool) (checkRowJointU sRowR sRowB v permPack rmR rmB)
+                  false
+                  (checkMasksJointGo mR mB permPack r v1 ppV' tR' tB'))
+               (checkMasksJointGo mR mB permPack r v1 ppV' tR' tB'))
+            true := rfl
+      rw [h1, h2]
+      cases Nat.beq (tR ||| tB) 0 with
+      | true => rfl
+      | false =>
+          dsimp only
+          simp only [forceNat_eq]
+          have hppV' : ppV >>> 5 = permPack >>> (5 * (v + 1)) := by
+            rw [hppV, shiftRight_add_eq]; rfl
+          have hrec := ih (tR := tR >>> v) (tB := tB >>> v) (Or.inr (by omega)) hppV'
+          cases Nat.beq ((tR &&& ((1 <<< v) - 1)) ||| (tB &&& ((1 <<< v) - 1))) 0 with
+          | true => exact hrec
+          | false =>
+              dsimp only
+              let rmR := tR &&& ((1 <<< v) - 1)
+              let rmB := tB &&& ((1 <<< v) - 1)
+              let pv := ppV &&& 31
+              have hpv_N : pv < N := by
+                dsimp [pv]; rw [hppV]; exact hperm v hv_N
+              have hpv_18 : pv < 18 := by omega
+              have hrb : (1 <<< v) - 1 = 2 ^ v - 1 := by
+                rw [Nat.shiftLeft_eq, Nat.one_mul]
+              have hhigh : ∀ k, v ≤ k → rmR.testBit k = false ∧ rmB.testBit k = false := by
+                intro k hk
+                have hnot : decide (k < v) = false := decide_eq_false (by omega)
+                dsimp [rmR, rmB]
+                rw [hrb, Nat.and_two_pow_sub_one_eq_mod, Nat.and_two_pow_sub_one_eq_mod,
+                    Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow, hnot]
+                simp
+              have hrow_eq :
+                  (Nat.beq (rmR &&& (cR >>> (18 * pv))) rmR &&
+                   Nat.beq (rmB &&& (cB >>> (18 * pv))) rmB) =
+                  checkRowJointU ((mR >>> (18 * pv)) &&& 0x3ffff)
+                    ((mB >>> (18 * pv)) &&& 0x3ffff) v permPack rmR rmB := by
+                have h18mask : (0x3ffff : Nat) = 2 ^ 18 - 1 := rfl
+                apply Bool.eq_iff_iff.mpr
+                rw [Bool.and_eq_true, beq_and_self_iff_testBit, beq_and_self_iff_testBit,
+                    checkRowJointU_iff _ _ v permPack rmR rmB hhigh]
+                constructor
+                · rintro ⟨hR, hB⟩ u hu
+                  have hpu_N : ((permPack >>> (5 * u)) &&& 31) < N :=
+                    hperm u (Nat.lt_trans hu hv_N)
+                  have hpu_18 : decide (((permPack >>> (5 * u)) &&& 31) < 18) = true :=
+                    decide_eq_true (by omega)
+                  refine ⟨fun hru => ?_, fun hbu => ?_⟩
+                  · have h1 := hR u hru
+                    rw [Nat.testBit_shiftRight, hcolR pv hpv_18 u (Nat.lt_trans hu hv_N)] at h1
+                    rw [h18mask, Nat.and_two_pow_sub_one_eq_mod, Nat.testBit_mod_two_pow,
+                        hpu_18, Bool.true_and, Nat.testBit_shiftRight]
+                    exact h1
+                  · have h1 := hB u hbu
+                    rw [Nat.testBit_shiftRight, hcolB pv hpv_18 u (Nat.lt_trans hu hv_N)] at h1
+                    rw [h18mask, Nat.and_two_pow_sub_one_eq_mod, Nat.testBit_mod_two_pow,
+                        hpu_18, Bool.true_and, Nat.testBit_shiftRight]
+                    exact h1
+                · intro hall
+                  refine ⟨fun k hk => ?_, fun k hk => ?_⟩
+                  · have hkl : k < v := by
+                      cases Nat.lt_or_ge k v with
+                      | inl h => exact h
+                      | inr hge => rw [(hhigh k hge).1] at hk; cases hk
+                    have hpu_N : ((permPack >>> (5 * k)) &&& 31) < N :=
+                      hperm k (Nat.lt_trans hkl hv_N)
+                    have hpu_18 : decide (((permPack >>> (5 * k)) &&& 31) < 18) = true :=
+                      decide_eq_true (by omega)
+                    have h1 := (hall k hkl).1 hk
+                    rw [h18mask, Nat.and_two_pow_sub_one_eq_mod, Nat.testBit_mod_two_pow,
+                        hpu_18, Bool.true_and, Nat.testBit_shiftRight] at h1
+                    rw [Nat.testBit_shiftRight, hcolR pv hpv_18 k (Nat.lt_trans hkl hv_N)]
+                    exact h1
+                  · have hkl : k < v := by
+                      cases Nat.lt_or_ge k v with
+                      | inl h => exact h
+                      | inr hge => rw [(hhigh k hge).2] at hk; cases hk
+                    have hpu_N : ((permPack >>> (5 * k)) &&& 31) < N :=
+                      hperm k (Nat.lt_trans hkl hv_N)
+                    have hpu_18 : decide (((permPack >>> (5 * k)) &&& 31) < 18) = true :=
+                      decide_eq_true (by omega)
+                    have h1 := (hall k hkl).2 hk
+                    rw [h18mask, Nat.and_two_pow_sub_one_eq_mod, Nat.testBit_mod_two_pow,
+                        hpu_18, Bool.true_and, Nat.testBit_shiftRight] at h1
+                    rw [Nat.testBit_shiftRight, hcolB pv hpv_18 k (Nat.lt_trans hkl hv_N)]
+                    exact h1
+              change @Bool.casesOn (fun _ => Bool)
+                  (Nat.beq (rmR &&& (cR >>> (18 * pv))) rmR &&
+                   Nat.beq (rmB &&& (cB >>> (18 * pv))) rmB)
+                  false (checkMasksSWAR18Go cR cB r (v + 1) (ppV >>> 5) (tR >>> v) (tB >>> v)) =
+                @Bool.casesOn (fun _ => Bool)
+                  (checkRowJointU ((mR >>> (18 * pv)) &&& 0x3ffff)
+                    ((mB >>> (18 * pv)) &&& 0x3ffff) v permPack rmR rmB)
+                  false (checkMasksJointGo mR mB permPack r (v + 1) (ppV >>> 5) (tR >>> v) (tB >>> v))
+              rw [hrow_eq, hrec]
+
 theorem checkSubIsoV4_eq (N maxPairRk matR matB target sw permPack : Nat) :
     checkSubIsoV4 N maxPairRk matR matB target sw permPack =
-      checkSubIsoJoint N maxPairRk matR matB target sw permPack :=
-  rfl
+      checkSubIsoJoint N maxPairRk matR matB target sw permPack := by
+  unfold checkSubIsoV4
+  cases hble : Nat.ble N 18 with
+  | false => rfl
+  | true =>
+      dsimp only
+      have hN : N ≤ 18 := Nat.ble_eq.mp hble
+      unfold checkSubIsoJoint
+      simp only [forceNat_eq]
+      cases hhdr : (Nat.beq (target >>> 306) 0 &&
+                    Nat.beq (gRMask18 target >>> maxPairRk) 0 &&
+                    Nat.beq (gBMask18 target >>> maxPairRk) 0) with
+      | false =>
+          rw [Bool.false_and]
+      | true =>
+          rw [Bool.true_and]
+          dsimp only
+          let mR := @Bool.casesOn (fun _ => Nat) (Nat.beq sw 1) matR matB
+          let mB := @Bool.casesOn (fun _ => Nat) (Nat.beq sw 1) matB matR
+          have hperm_eq : checkPermUltra N permPack = checkPermGo N N permPack 0 := rfl
+          rw [hperm_eq]
+          cases hperm : checkPermGo N N permPack 0 with
+          | false =>
+              dsimp only
+              unfold gatherCols18
+              rw [gatherCols18Go_of_perm_false (mR := mR) (mB := mB) (u := 0) (cR := 0) (cB := 0) hperm]
+          | true =>
+              dsimp only
+              unfold gatherCols18
+              have hclear0 : ∀ pv < 18, ∀ u', 0 ≤ u' → u' < 18 →
+                  (0 : Nat).testBit (18 * pv + u') = false ∧
+                  (0 : Nat).testBit (18 * pv + u') = false :=
+                fun _ _ _ _ _ => ⟨Nat.zero_testBit _, Nat.zero_testBit _⟩
+              rcases gatherCols18Go_of_perm_true (mR := mR) (mB := mB) hN (Nat.zero_add N) hclear0 hperm with
+                ⟨cR', cB', hok, hp_lt, hcolR, hcolB⟩
+              rw [hok]
+              dsimp only
+              have hcolR0 : ∀ pv < 18, ∀ u < N,
+                  cR'.testBit (18 * pv + u) = mR.testBit (18 * pv + ((permPack >>> (5 * u)) &&& 31)) := by
+                intro pv hpv u hu
+                have h := hcolR pv hpv u hu
+                simp [Nat.not_lt_zero, Nat.sub_zero] at h
+                exact h
+              have hcolB0 : ∀ pv < 18, ∀ u < N,
+                  cB'.testBit (18 * pv + u) = mB.testBit (18 * pv + ((permPack >>> (5 * u)) &&& 31)) := by
+                intro pv hpv u hu
+                have h := hcolB pv hpv u hu
+                simp [Nat.not_lt_zero, Nat.sub_zero] at h
+                exact h
+              have hrem : N - 1 = 0 ∨ 1 + (N - 1) = N := by omega
+              exact checkMasksSWAR18Go_eq hN hp_lt hcolR0 hcolB0 hrem (by simp)
 
 theorem finishLeafSimdV4_eq (sharedTrie : NatTrie) (nextP remP : Nat)
     (todo : List SimdTreeCont) (shIdx nL accR accB : Nat) :

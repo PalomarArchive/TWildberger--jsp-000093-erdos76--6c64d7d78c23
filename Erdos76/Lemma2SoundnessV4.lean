@@ -54,9 +54,9 @@ lemma popSegChainF_eq (fuel : ℕ) :
           (match popWordF ws blks with
            | .none => .none
            | .some sw ws1 blks1 =>
-               forceNat (acc + ((sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4))) fun acc1 =>
+               let acc1 := acc + ((sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4))
                match Nat.beq (sw &&& 1) 0 with
-               | true => .some acc1 ws1 blks1
+               | true => forceNat acc1 fun out => .some out ws1 blks1
                | false => popSegChainF f acc1 ws1 blks1) := rfl
       have h2 : popSegChain (f + 1) acc ws blks =
           (match popWord ws blks with
@@ -294,6 +294,18 @@ private lemma forceFPQ_eq {β : Type} (fq : ForbidPairQ) (k : ForbidPairQ → β
     forceFPQ fq k = k fq := by
   cases fq <;> rfl
 
+private lemma forceQTab_eq {β : Type} (qt : QTab) (k : QTab → β) :
+    forceQTab qt k = k qt := by
+  cases qt <;> rfl
+
+private lemma ones16Fast_eq (k0 : ℕ) : ones16Fast k0 = ones16Loop k0 := by
+  induction k0 with
+  | zero => rfl
+  | succ m ih =>
+      have h1 : ones16Fast (m + 1) = ones16Fast m + (1 <<< (16 * m)) := rfl
+      have h2 : ones16Loop (m + 1) = forceNat (ones16Loop m + (1 <<< (16 * m))) (fun r => r) := rfl
+      rw [h1, h2, forceNat_eq, ih]
+
 private lemma forceAvailQV4_eq {β : Type} (aq : AvailQ) (k : AvailQ → β) :
     forceAvailQ aq k = k aq := by
   cases aq <;> rfl
@@ -305,12 +317,21 @@ private lemma withBflyMasksV4_eq {β : Type} (K : ℕ) (k : BflyMasks → β) :
   dsimp only
   simp only [forceNat_eq]
 
+private lemma withForbidPair16_eq {β : Type} (bm : BflyMasks) (onesK low15K maxPairRk sh accR accB : ℕ)
+    (k : ForbidPairQ → β) :
+    withForbidPair16 bm onesK low15K maxPairRk sh accR accB k =
+      k (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk sh accR)
+           (compress160To16 bm maxPairRk sh accB)) := by
+  unfold withForbidPair16 buildForbidPair16 withForbidLeaf mkForbidLeaf
+  simp only [forceNat_eq]
+  cases Nat.beq (compress160To16 bm maxPairRk sh accR ||| compress160To16 bm maxPairRk sh accB) 0 <;> rfl
+
 private lemma withForbidPair256_eq {β : Type} (bm : BflyMasks) (onesK low15K maxPairRk accR accB : ℕ)
     (k : ForbidPairQ → β) :
     withForbidPair256 bm onesK low15K maxPairRk accR accB k =
       k (mkForbidPair256 bm onesK low15K maxPairRk accR accB) := by
   unfold withForbidPair256 mkForbidPair256
-  simp only [forceFPQ_eq]
+  simp only [withForbidPair16_eq]
 
 private lemma withAvail256V4_eq {β : Type} (bm : BflyMasks) (onesK maxPairRk acc : ℕ)
     (k : AvailQ → β) :
@@ -946,10 +967,10 @@ private lemma buildQTabV3_imp_spec {K maxTriRk maxPairRk accR accB : ℕ} {bm : 
                    match Nat.ble (baseRk + span) prk with
                    | true => .some .zero nRem fTot actE wsA blksA
                    | false =>
-                       forceNat (span >>> 2) fun sub =>
-                       forceNat (baseRk + sub) fun b1 =>
-                       forceNat (b1 + sub) fun b2 =>
-                       forceNat (b2 + sub) fun b3 =>
+                       let sub := span >>> 2
+                       let b1 := baseRk + sub
+                       let b2 := b1 + sub
+                       let b3 := b2 + sub
                        match buildQTabV3 maxTriRk (hi16Spec K) (ones16Spec K * 32767)
                            (mkForbidPair256 bm (ones16Spec K) (ones16Spec K * 32767) maxPairRk accR accB)
                            d baseRk sub nRem fTot actE wsA blksA with
@@ -970,7 +991,8 @@ private lemma buildQTabV3_imp_spec {K maxTriRk maxPairRk accR accB : ℕ} {bm : 
                            d b3 sub n3 f3 e3 w3 bl3 with
                        | .none => .none
                        | .some c3 n4 f4 e4 w4 bl4 =>
-                       .some (mkQNode c0 c1 c2 c3) n4 f4 e4 w4 bl4) := by
+                       forceQTab (mkQNode c0 c1 c2 c3) fun qn =>
+                       .some qn n4 f4 e4 w4 bl4) := by
         cases nRem <;> rfl
       have h2 : buildQTab maxTriRk (ones16Spec K) (hi16Spec K) (ones16Spec K * 32767)
           (mkAvail256V4 bm (ones16Spec K) maxPairRk accR)
@@ -1043,7 +1065,7 @@ private lemma buildQTabV3_imp_spec {K maxTriRk maxPairRk accR accB : ℕ} {bm : 
                   exact ⟨hdr :: ws0, blks0, hcanA, rfl⟩
               | false =>
                   rw [hble] at hok; dsimp only at hok ⊢
-                  simp only [forceNat_eq] at hok ⊢
+                  simp only [forceNat_eq, forceQTab_eq] at hok ⊢
                   cases hc0 : buildQTabV3 maxTriRk (hi16Spec K) (ones16Spec K * 32767)
                       (mkForbidPair256 bm (ones16Spec K) (ones16Spec K * 32767) maxPairRk accR accB)
                       d baseRk (span >>> 2) (nRem1 + 1) fTot actE wsA blksA with
@@ -1118,25 +1140,22 @@ lemma sumEdgeIncGoV3_eq (triTab : QTab) (rem : ℕ) :
   | succ r ih =>
       intro inc lR lB wR wB ovf
       have h1 : sumEdgeIncGoV3 triTab (r + 1) inc lR lB wR wB ovf =
-          (forceNat (inc &&& 1023) fun rk =>
+          (let rk := inc &&& 1023
            forceNat (inc >>> 12) fun incPack1 =>
            @TriSimdRec.casesOn (fun _ => EdgeSumRes) (qtabAt1024Fast triTab rk)
              (sumEdgeIncGoV3 triTab r incPack1 lR lB wR wB ovf)
              (fun tR =>
                forceNat (lR + tR) fun lR1 =>
-               forceNat (ovf ||| lR1) fun ovf1 =>
-               sumEdgeIncGoV3 triTab r incPack1 lR1 lB wR wB ovf1)
+               sumEdgeIncGoV3 triTab r incPack1 lR1 lB wR wB (ovf ||| lR1))
              (fun tB =>
                forceNat (lB + tB) fun lB1 =>
-               forceNat (ovf ||| lB1) fun ovf1 =>
-               sumEdgeIncGoV3 triTab r incPack1 lR lB1 wR wB ovf1)
+               sumEdgeIncGoV3 triTab r incPack1 lR lB1 wR wB (ovf ||| lB1))
              (fun tR tB =>
                forceNat (lR + tR) fun lR1 =>
                forceNat (lB + tB) fun lB1 =>
-               forceNat (ovf ||| lR1 ||| lB1) fun ovf1 =>
-               sumEdgeIncGoV3 triTab r incPack1 lR1 lB1 wR wB ovf1)
+               sumEdgeIncGoV3 triTab r incPack1 lR1 lB1 wR wB (ovf ||| lR1 ||| lB1))
              (fun tR tB yr0 yb0 yr1 yb1 yr2 yb2 =>
-               forceNat ((inc >>> 10) &&& 3) fun slot =>
+               let slot := (inc >>> 10) &&& 3
                let yr := @Bool.casesOn (fun _ => ℕ) (Nat.beq slot 0)
                  (@Bool.casesOn (fun _ => ℕ) (Nat.beq slot 1) yr2 yr1) yr0
                let yb := @Bool.casesOn (fun _ => ℕ) (Nat.beq slot 0)
@@ -1145,8 +1164,7 @@ lemma sumEdgeIncGoV3_eq (triTab : QTab) (rem : ℕ) :
                forceNat (lB + tB) fun lB1 =>
                forceNat (wR + yr) fun wR1 =>
                forceNat (wB + yb) fun wB1 =>
-               forceNat (ovf ||| lR1 ||| lB1 ||| wR1 ||| wB1) fun ovf1 =>
-               sumEdgeIncGoV3 triTab r incPack1 lR1 lB1 wR1 wB1 ovf1)) := rfl
+               sumEdgeIncGoV3 triTab r incPack1 lR1 lB1 wR1 wB1 (ovf ||| lR1 ||| lB1 ||| wR1 ||| wB1))) := rfl
       have h2 : sumEdgeIncGo triTab (r + 1) inc lR lB wR wB ovf =
           (forceNat (inc &&& 1023) fun rk =>
            forceNat (inc >>> 12) fun inc' =>
@@ -1253,8 +1271,8 @@ private lemma ones32Loop_eq_packSlots (cnt : ℕ) :
   induction cnt with
   | zero => rfl
   | succ m ih =>
-      have hs : ones32Loop (m + 1) = forceNat (ones32Loop m + (1 <<< (32 * m))) (fun r => r) := rfl
-      rw [hs, forceNat_eq, ih]
+      have hs : ones32Loop (m + 1) = ones32Loop m + (1 <<< (32 * m)) := rfl
+      rw [hs, ih]
       unfold packSlots
       rw [Finset.sum_range_succ, Nat.shiftLeft_eq, Nat.one_mul]
 
@@ -1503,7 +1521,7 @@ theorem verifySingleBatchSimd_imp_spec {n12 N maxPairRk maxTriRk K accR accB : �
               | none => rw [hp2] at hok; cases hok
               | some denomVec ws0 blks0 =>
                   rw [hp2] at hok; dsimp only [PopRes.toOption] at hok ⊢
-                  simp only [forceNat_eq, ones16Loop_eq, ones16Spec_shiftLeft_15,
+                  simp only [forceNat_eq, ones16Fast_eq, ones16Loop_eq, ones16Spec_shiftLeft_15,
                     withBflyMasksV4_eq, withForbidPair256_eq, withAvail256V4_eq] at hok ⊢
                   cases hd0 : Nat.beq (denomVec &&& hi16Spec K) 0 with
                   | false => rw [hd0] at hok; cases hok

@@ -1321,11 +1321,13 @@ def SeenRankWitness (n : ℕ) (seenMask : ℕ) (T : Finset (Fin n)) : Prop :=
 
 private lemma loopLPGroupRanks_zero (maxTriRk edgeMask rp grpAdd seenMask : ℕ) :
     loopLPGroupRanks maxTriRk edgeMask 0 rp grpAdd seenMask =
-      (match Nat.beq rp 0 with | true => some (grpAdd, seenMask) | false => none) := rfl
+      (match Nat.beq rp 0 with
+       | true => forceNat grpAdd fun grpAddOut => some (grpAddOut, seenMask)
+       | false => none) := rfl
 
 private lemma loopLPGroupRanks_succ (maxTriRk edgeMask rem rp grpAdd seenMask : ℕ) :
     loopLPGroupRanks maxTriRk edgeMask (rem + 1) rp grpAdd seenMask =
-      (forceNat (rp &&& 511) fun rk =>
+      (let rk := rp &&& 511
        match Nat.ble maxTriRk rk || !Nat.beq ((seenMask >>> rk) &&& 1) 0 with
        | true => none
        | false =>
@@ -1336,9 +1338,8 @@ private lemma loopLPGroupRanks_succ (maxTriRk edgeMask rem rp grpAdd seenMask : 
                | false => none
                | true =>
                    forceNat (rp >>> 9) fun rp' =>
-                   forceNat (grpAdd + triLoadAdd tPack) fun grpAdd' =>
                    forceNat (seenMask ||| (1 <<< rk)) fun seenMask' =>
-                   loopLPGroupRanks maxTriRk edgeMask rem rp' grpAdd' seenMask') := rfl
+                   loopLPGroupRanks maxTriRk edgeMask rem rp' (grpAdd + triLoadAdd tPack) seenMask') := rfl
 
 lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut seenMaskOut : ℕ}
     (hn13 : n ≤ 13) (hw2 : 2 * w ≤ denom)
@@ -1361,14 +1362,14 @@ lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut s
     cases hrp : Nat.beq rp 0 with
     | false => rw [hrp] at hok; cases hok
     | true =>
-      rw [hrp] at hok
+      rw [hrp, forceNat_eq] at hok
       injection hok with hpair
       injection hpair with hga hsm
       subst hga; subst hsm
       exact ⟨W, hW_clq, hW_ub, hW_seen, by omega, rfl⟩
   | succ rem ih =>
     rw [loopLPGroupRanks_succ] at hok
-    rw [forceNat_eq] at hok
+    dsimp only at hok
     set rk := rp &&& 511
     cases hskip : (Nat.ble (choose3Fast n) rk || !Nat.beq (((seenMask >>> rk) &&& 1)) 0) with
     | true => rw [hskip] at hok; cases hok
@@ -1486,7 +1487,7 @@ lemma loopLPGroupRanks_sound {n gPack denom w cnt rp grpAdd seenMask grpAddOut s
 private lemma loopLPGroupsWord_zero (denom maxTriRk edgeMask loadsPack sumW seenMask : ℕ)
     (cs : List ℕ) :
     loopLPGroupsWord denom maxTriRk edgeMask 0 loadsPack sumW seenMask cs =
-      some (loadsPack, sumW, cs) := rfl
+      (forceNat loadsPack fun lpOut => some (lpOut, sumW, cs)) := rfl
 
 private lemma loopLPGroupsWord_succ (denom maxTriRk edgeMask gRem loadsPack sumW seenMask : ℕ)
     (cs : List ℕ) :
@@ -1507,8 +1508,7 @@ private lemma loopLPGroupsWord_succ (denom maxTriRk edgeMask gRem loadsPack sumW
                    match natBlt 21845 sumW' with
                    | true => none
                    | false =>
-                       forceNat (loadsPack + w * grpAdd) fun loadsPack' =>
-                       loopLPGroupsWord denom maxTriRk edgeMask gRem loadsPack' sumW' seenMask' cs1) := rfl
+                       loopLPGroupsWord denom maxTriRk edgeMask gRem (loadsPack + w * grpAdd) sumW' seenMask' cs1) := rfl
 
 lemma loopLPGroupsWord_sound {n gPack denom gRem loadsPack sumW seenMask loadsOut sumOut : ℕ}
     {cs csOut : List ℕ}
@@ -1530,7 +1530,7 @@ lemma loopLPGroupsWord_sound {n gPack denom gRem loadsPack sumW seenMask loadsOu
       loadsOut = packSlots 16 (choose2Fast n) (loadSlot W') := by
   induction gRem generalizing loadsPack sumW seenMask cs W with
   | zero =>
-    rw [loopLPGroupsWord_zero] at hok
+    rw [loopLPGroupsWord_zero, forceNat_eq] at hok
     injection hok with h1
     rcases Prod.mk.inj h1 with ⟨rfl, h2⟩
     rcases Prod.mk.inj h2 with ⟨rfl, _⟩

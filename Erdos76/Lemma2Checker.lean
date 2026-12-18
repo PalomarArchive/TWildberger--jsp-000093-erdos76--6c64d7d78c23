@@ -65,9 +65,12 @@ elab "kernel_exists_bool_true " id:ident " : " fnStx:term " := " wsStx:term : co
   let fnTy := Lean.mkForall `_ .default listNatTy (Lean.mkConst ``Bool)
   let (fnE, wsE) ← liftTermElabM do
     let f ← elabTerm fnStx (some fnTy)
-    let w ← elabTerm wsStx (some listNatTy)
+    let w ← match wsStx with
+      | `(Erdos76.ZHex.zhex_list $_) | `((Erdos76.ZHex.zhex_list $_)) => elabTerm wsStx none
+      | _ => elabTerm wsStx (some listNatTy)
     synthesizeSyntheticMVarsNoPostponing
-    pure (← instantiateMVars f, ← instantiateMVars w)
+    let w' ← if w.hasMVar then instantiateMVars w else pure w
+    pure (← instantiateMVars f, w')
   let declName := (← getCurrNamespace) ++ id.getId
   let predLam := Lean.mkLambda `ws .default listNatTy
     (mkApp3 (Lean.mkConst ``Eq [1]) (Lean.mkConst ``Bool)
@@ -91,9 +94,12 @@ elab "kernel_exists_blocks_true " id:ident " : " fnStx:term " := " wsStx:term : 
   let fnTy := Lean.mkForall `_ .default blocksTy (Lean.mkConst ``Bool)
   let (fnE, wsE) ← liftTermElabM do
     let f ← elabTerm fnStx (some fnTy)
-    let w ← elabTerm wsStx (some blocksTy)
+    let w ← match wsStx with
+      | `(Erdos76.ZHex.zhex_blocks $_) | `((Erdos76.ZHex.zhex_blocks $_)) => elabTerm wsStx none
+      | _ => elabTerm wsStx (some blocksTy)
     synthesizeSyntheticMVarsNoPostponing
-    pure (← instantiateMVars f, ← instantiateMVars w)
+    let w' ← if w.hasMVar then instantiateMVars w else pure w
+    pure (← instantiateMVars f, w')
   let declName := (← getCurrNamespace) ++ id.getId
   let predLam := Lean.mkLambda `blks .default blocksTy
     (mkApp3 (Lean.mkConst ``Eq [1]) (Lean.mkConst ``Bool)
@@ -1707,8 +1713,7 @@ noncomputable def verifyParentChunk18SimdSpec (n startPar numPar startSh endSh :
 
 /-! ### V4 Multi-Kernel Pure-Reduction Accelerators (`Lean` + `con-ron` + `nanoda_bin`) -/
 
-/-- Zero-closure bounded-fuel `NatTrie` lookup (`@Nat.rec` + `@NatTrie.casesOn`, avoiding untaken
-subtree closure allocations in external typecheckers). -/
+/-- Zero-closure bounded-fuel `NatTrie` lookup retained for specification compatibility. -/
 noncomputable def trieGetFuel (fuel0 : Nat) (t0 : NatTrie) (idx0 : Nat) : Option Nat :=
   @Nat.rec (fun _ => NatTrie → Nat → Option Nat)
     (fun _ _ => none)
@@ -1725,9 +1730,7 @@ noncomputable def trieGetFuel (fuel0 : Nat) (t0 : NatTrie) (idx0 : Nat) : Option
     fuel0 t0 idx0
 
 @[inline] noncomputable def trieGetFast (t : NatTrie) (idx : Nat) : Option Nat :=
-  @Bool.casesOn (fun _ => Option Nat) (Nat.ble 262144 idx)
-    (trieGetFuel 19 t idx)
-    (trieGet t idx)
+  trieGet t idx
 
 noncomputable def buildSymMatV4 (cap mask0 : Nat) : Nat :=
   @Nat.rec (fun _ => Nat → Nat → Nat → Nat)
@@ -1738,17 +1741,90 @@ noncomputable def buildSymMatV4 (cap mask0 : Nat) : Nat :=
          forceNat (m >>> 1) fun m1 =>
          @Bool.casesOn (fun _ => Nat) (Nat.beq (m &&& 1) 0)
            (@Option.casesOn Nat (fun _ => Nat) (trieGetFast pairSymTrie18 prk) acc
-             (fun sym => forceNat (acc ||| sym) fun acc1 => ih prk1 m1 acc1))
+             (fun sym => ih prk1 m1 (acc ||| sym)))
            (ih prk1 m1 acc))
         acc)
     cap 0 mask0 0
 
-@[inline] noncomputable def checkSubIsoV4 (N maxPairRk matR matB target sw permPack : Nat) : Bool :=
-  checkSubIsoJoint N maxPairRk matR matB target sw permPack
+def col0Mask18 : Nat :=
+  0x40001000040001000040001000040001000040001000040001000040001000040001000040001
+
+inductive ColPermRes where
+  | bad : ColPermRes
+  | ok  : Nat → Nat → ColPermRes
+
+noncomputable def gatherCols18Go (N mR mB rem u pp seen cR cB : Nat) : ColPermRes :=
+  @Nat.rec (fun _ => Nat → Nat → Nat → Nat → Nat → ColPermRes)
+    (fun _ pp seen cR cB =>
+      @Bool.casesOn (fun _ => ColPermRes) (Nat.beq seen ((1 <<< N) - 1) && Nat.beq pp 0)
+        .bad
+        (forceNat cR fun cROut =>
+         forceNat cB fun cBOut =>
+         .ok cROut cBOut))
+    (fun _ ih u pp seen cR cB =>
+      forceNat (pp &&& 31) fun pu =>
+      @Bool.casesOn (fun _ => ColPermRes) (natBlt pu N)
+        .bad
+        (forceNat (u + 1) fun u1 =>
+         forceNat (pp >>> 5) fun pp1 =>
+         forceNat (seen ||| (1 <<< pu)) fun seen1 =>
+         ih u1 pp1 seen1
+           (cR ||| (((mR >>> pu) &&& col0Mask18) <<< u))
+           (cB ||| (((mB >>> pu) &&& col0Mask18) <<< u))))
+    rem u pp seen cR cB
+
+@[inline] noncomputable def gatherCols18 (N mR mB permPack : Nat) : ColPermRes :=
+  gatherCols18Go N mR mB N 0 permPack 0 0 0
+
+noncomputable def checkMasksSWAR18Go (cR cB rem v ppV tR tB : Nat) : Bool :=
+  @Nat.rec (fun _ => Nat → Nat → Nat → Nat → Bool)
+    (fun _ _ tR tB => Nat.beq (tR ||| tB) 0)
+    (fun _ ih v ppV tR tB =>
+      @Bool.casesOn (fun _ => Bool) (Nat.beq (tR ||| tB) 0)
+        (forceNat ((1 <<< v) - 1) fun rowBits =>
+         forceNat (tR &&& rowBits) fun rmR =>
+         forceNat (tB &&& rowBits) fun rmB =>
+         forceNat (tR >>> v) fun tR1 =>
+         forceNat (tB >>> v) fun tB1 =>
+         forceNat (v + 1) fun v1 =>
+         forceNat (ppV >>> 5) fun ppV1 =>
+         @Bool.casesOn (fun _ => Bool) (Nat.beq (rmR ||| rmB) 0)
+           (let sh := 18 * (ppV &&& 31)
+            @Bool.casesOn (fun _ => Bool)
+              (Nat.beq (rmR &&& (cR >>> sh)) rmR && Nat.beq (rmB &&& (cB >>> sh)) rmB)
+              false
+              (ih v1 ppV1 tR1 tB1))
+           (ih v1 ppV1 tR1 tB1))
+        true)
+    rem v ppV tR tB
+
+@[inline] noncomputable def checkMasksSWAR18 (N cR cB permPack tR0 tB0 : Nat) : Bool :=
+  checkMasksSWAR18Go cR cB (N - 1) 1 (permPack >>> 5) tR0 tB0
+
+noncomputable def checkSubIsoV4 (N maxPairRk matR matB target sw permPack : Nat) : Bool :=
+  @Bool.casesOn (fun _ => Bool) (Nat.ble N 18)
+    (checkSubIsoJoint N maxPairRk matR matB target sw permPack)
+    (forceNat (gRMask18 target) fun tR =>
+     forceNat (gBMask18 target) fun tB =>
+     @Bool.casesOn (fun _ => Bool)
+       (Nat.beq (target >>> 306) 0 &&
+        Nat.beq (tR >>> maxPairRk) 0 &&
+        Nat.beq (tB >>> maxPairRk) 0)
+       false
+       (let mR := @Bool.casesOn (fun _ => Nat) (Nat.beq sw 1) matR matB
+        let mB := @Bool.casesOn (fun _ => Nat) (Nat.beq sw 1) matB matR
+        @ColPermRes.casesOn (fun _ => Bool) (gatherCols18 N mR mB permPack)
+          false
+          (fun cR cB => checkMasksSWAR18 N cR cB permPack tR tB)))
+
+noncomputable def ones16Fast (k0 : Nat) : Nat :=
+  @Nat.rec (fun _ => Nat) 0
+    (fun m ih => ih + (1 <<< (16 * m)))
+    k0
 
 noncomputable def ones32Loop (k0 : Nat) : Nat :=
   @Nat.rec (fun _ => Nat) 0
-    (fun m ih => forceNat (ih + (1 <<< (32 * m))) fun r => r)
+    (fun m ih => ih + (1 <<< (32 * m)))
     k0
 
 noncomputable def checkHalf32 (n12 cnt dShift tShift : Nat) : Bool :=
@@ -1842,17 +1918,47 @@ noncomputable def buildForbidPair16 (onesK low15K pR pB : Nat) : ForbidPairQ :=
 @[noinline] noncomputable def forceFPQ {β : Type} (fq : ForbidPairQ) (k : ForbidPairQ → β) : β :=
   @ForbidPairQ.casesOn (fun _ => β) fq (k .zero) (fun r b => k (.leaf r b)) (fun c0 c1 c2 c3 => k (.node c0 c1 c2 c3))
 
+@[inline] noncomputable def withForbidLeaf {β : Type} (onesK low15K pR pB sh : Nat) (k : ForbidPairQ → β) : β :=
+  forceNat (low15K - ((pR >>> sh) &&& onesK) * 32767) fun fr =>
+  forceNat (low15K - ((pB >>> sh) &&& onesK) * 32767) fun fb =>
+  k (.leaf fr fb)
+
+@[noinline] noncomputable def withForbidPair16 {β : Type} (bm : BflyMasks) (onesK low15K maxPairRk sh accR accB : Nat)
+    (k : ForbidPairQ → β) : β :=
+  forceNat (compress160To16 bm maxPairRk sh accR) fun pR =>
+  forceNat (compress160To16 bm maxPairRk sh accB) fun pB =>
+  match Nat.beq (pR ||| pB) 0 with
+  | true => k .zero
+  | false =>
+      withForbidLeaf onesK low15K pR pB 0  fun l0 =>
+      withForbidLeaf onesK low15K pR pB 1  fun l1 =>
+      withForbidLeaf onesK low15K pR pB 2  fun l2 =>
+      withForbidLeaf onesK low15K pR pB 3  fun l3 =>
+      withForbidLeaf onesK low15K pR pB 4  fun l4 =>
+      withForbidLeaf onesK low15K pR pB 5  fun l5 =>
+      withForbidLeaf onesK low15K pR pB 6  fun l6 =>
+      withForbidLeaf onesK low15K pR pB 7  fun l7 =>
+      withForbidLeaf onesK low15K pR pB 8  fun l8 =>
+      withForbidLeaf onesK low15K pR pB 9  fun l9 =>
+      withForbidLeaf onesK low15K pR pB 10 fun la =>
+      withForbidLeaf onesK low15K pR pB 11 fun lb =>
+      withForbidLeaf onesK low15K pR pB 12 fun lc =>
+      withForbidLeaf onesK low15K pR pB 13 fun ld =>
+      withForbidLeaf onesK low15K pR pB 14 fun le =>
+      withForbidLeaf onesK low15K pR pB 15 fun lf =>
+      k (.node (.node l0 l1 l2 l3) (.node l4 l5 l6 l7) (.node l8 l9 la lb) (.node lc ld le lf))
+
 noncomputable def withForbidPair256 {β : Type} (bm : BflyMasks) (onesK low15K maxPairRk accR accB : Nat) (k : ForbidPairQ → β) : β :=
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 0 accR)   (compress160To16 bm maxPairRk 0 accB))   fun h0 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 16 accR)  (compress160To16 bm maxPairRk 16 accB))  fun h1 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 32 accR)  (compress160To16 bm maxPairRk 32 accB))  fun h2 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 48 accR)  (compress160To16 bm maxPairRk 48 accB))  fun h3 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 64 accR)  (compress160To16 bm maxPairRk 64 accB))  fun h4 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 80 accR)  (compress160To16 bm maxPairRk 80 accB))  fun h5 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 96 accR)  (compress160To16 bm maxPairRk 96 accB))  fun h6 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 112 accR) (compress160To16 bm maxPairRk 112 accB)) fun h7 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 128 accR) (compress160To16 bm maxPairRk 128 accB)) fun h8 =>
-  forceFPQ (buildForbidPair16 onesK low15K (compress160To16 bm maxPairRk 144 accR) (compress160To16 bm maxPairRk 144 accB)) fun h9 =>
+  withForbidPair16 bm onesK low15K maxPairRk 0   accR accB fun h0 =>
+  withForbidPair16 bm onesK low15K maxPairRk 16  accR accB fun h1 =>
+  withForbidPair16 bm onesK low15K maxPairRk 32  accR accB fun h2 =>
+  withForbidPair16 bm onesK low15K maxPairRk 48  accR accB fun h3 =>
+  withForbidPair16 bm onesK low15K maxPairRk 64  accR accB fun h4 =>
+  withForbidPair16 bm onesK low15K maxPairRk 80  accR accB fun h5 =>
+  withForbidPair16 bm onesK low15K maxPairRk 96  accR accB fun h6 =>
+  withForbidPair16 bm onesK low15K maxPairRk 112 accR accB fun h7 =>
+  withForbidPair16 bm onesK low15K maxPairRk 128 accR accB fun h8 =>
+  withForbidPair16 bm onesK low15K maxPairRk 144 accR accB fun h9 =>
   k (.node (.node h0 h1 h2 h3) (.node h4 h5 h6 h7) (.node h8 h9 .zero .zero) .zero)
 
 noncomputable def qtabAt1024Fast (qt : QTab) (rk : Nat) : TriSimdRec :=
@@ -1885,9 +1991,9 @@ noncomputable def popSegChainF (fuel0 acc0 : Nat) (ws0 : List Nat) (blks0 : List
       match popWordF ws blks with
       | .none => .none
       | .some sw ws1 blks1 =>
-          forceNat (acc + ((sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4))) fun acc1 =>
+          let acc1 := acc + ((sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4))
           match Nat.beq (sw &&& 1) 0 with
-          | true => .some acc1 ws1 blks1
+          | true => forceNat acc1 fun out => .some out ws1 blks1
           | false => ih acc1 ws1 blks1)
     fuel0 acc0 ws0 blks0
 
@@ -1896,17 +2002,20 @@ noncomputable def popSegChainF (fuel0 acc0 : Nat) (ws0 : List Nat) (blks0 : List
   | .none => .none
   | .some sw ws1 blks1 =>
       match Nat.beq (sw &&& 3) 0 with
-      | true => .some (sw >>> 2) ws1 blks1
+      | true => forceNat (sw >>> 2) fun out => .some out ws1 blks1
       | false =>
-          forceNat ((sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4)) fun v0 =>
+          let v0 := (sw >>> 16) <<< (((sw >>> 2) &&& 0x3fff) <<< 4)
           match Nat.beq (sw &&& 1) 0 with
-          | true => .some v0 ws1 blks1
+          | true => forceNat v0 fun out => .some out ws1 blks1
           | false => popSegChainF 128 v0 ws1 blks1
 
 @[inline] noncomputable def popOptFastVecF (pm bit : Nat) (ws : List Nat) (blks : List (List Nat)) : PopRes :=
   match Nat.beq ((pm >>> bit) &&& 1) 1 with
   | false => .some 0 ws blks
   | true => popFastVecF ws blks
+
+@[noinline] def forceQTab {β : Type} (qt : QTab) (k : QTab → β) : β :=
+  @QTab.casesOn (fun _ => β) qt (k .zero) (fun r => k (.leaf r)) (fun c0 c1 c2 c3 => k (.node c0 c1 c2 c3))
 
 inductive QRes where
   | none : QRes
@@ -1938,13 +2047,13 @@ noncomputable def evalWildSlotV3 (hiK pm fr0 fb0 fr1 fb1 fr2 fb2 nRem1 fTot actE
   match popOptFastVecF pm 7 ws7 b7 with
   | .none => .none
   | .some yB2 ws8 b8 =>
-      forceNat (wFR + yR0) fun tR1 =>
-      forceNat (tR1 + yR1) fun tR2 =>
+      let tR1 := wFR + yR0
+      let tR2 := tR1 + yR1
       forceNat (tR2 + yR2) fun totR =>
-      forceNat (wFB + yB0) fun tB1 =>
-      forceNat (tB1 + yB1) fun tB2 =>
+      let tB1 := wFB + yB0
+      let tB2 := tB1 + yB1
       forceNat (tB2 + yB2) fun totB =>
-      forceNat (fTot + wFR) fun fTot1 =>
+      let fTot1 := fTot + wFR
       forceNat (fTot1 + wFB) fun fTot2 =>
       let badHi := (wFR ||| wFB ||| yR0 ||| yB0 ||| yR1 ||| yB1 ||| yR2 ||| yB2 |||
             tR1 ||| tR2 ||| totR ||| tB1 ||| tB2 ||| totB ||| fTot1 ||| fTot2) &&& hiK
@@ -1963,7 +2072,7 @@ noncomputable def stepSlotQV3 (maxTriRk hiK low15K : Nat) (fq : ForbidPairQ)
     (rk nRem fTot actE : Nat) (ws : List Nat) (blks : List (List Nat)) : QRes :=
   match nRem with
   | 0 => .some .zero 0 fTot actE ws blks
-  | nRem1 + 1 =>
+  | .succ nRem1 =>
       let prk := peekRkF ws blks
       match Nat.beq prk 2048 with
       | true => .none
@@ -1982,9 +2091,9 @@ noncomputable def stepSlotQV3 (maxTriRk hiK low15K : Nat) (fq : ForbidPairQ)
                       | none => .none
                       | some e24 =>
                           let pm := hdr >>> 10
-                          forceNat (e24 &&& 255) fun e0 =>
-                          forceNat ((e24 >>> 8) &&& 255) fun e1 =>
-                          forceNat (e24 >>> 16) fun e2 =>
+                          let e0 := e24 &&& 255
+                          let e1 := (e24 >>> 8) &&& 255
+                          let e2 := e24 >>> 16
                           forceNat (actE ||| (1 <<< e0) ||| (1 <<< e1) ||| (1 <<< e2)) fun actE1 =>
                           @ForbidPairQ.casesOn (fun _ => QRes) (forbidAt256 fq e0 low15K) .none
                             (fun fr0 fb0 =>
@@ -2020,7 +2129,7 @@ noncomputable def stepSlotQV3 (maxTriRk hiK low15K : Nat) (fq : ForbidPairQ)
                                           match popFastVecF ws1 blks1 with
                                           | .none => .none
                                           | .some wFB ws2 blks2 =>
-                                              forceNat (fTot + wFR) fun fTotA =>
+                                              let fTotA := fTot + wFR
                                               forceNat (fTotA + wFB) fun fTot1 =>
                                               match Nat.beq (((wFR ||| wFB ||| fTotA ||| fTot1) &&& hiK) |||
                                                     (wFR &&& (fr0 ||| fr1 ||| fr2)) ||| (wFB &&& (fb0 ||| fb1 ||| fb2))) 0 with
@@ -2050,10 +2159,10 @@ noncomputable def buildQTabV3 (maxTriRk hiK low15K : Nat) (fq : ForbidPairQ)
               match Nat.ble (baseRk + span) prk with
               | true => .some .zero nRem fTot actE ws blks
               | false =>
-                  forceNat (span >>> 2) fun sub =>
-                  forceNat (baseRk + sub) fun b1 =>
-                  forceNat (b1 + sub) fun b2 =>
-                  forceNat (b2 + sub) fun b3 =>
+                  let sub := span >>> 2
+                  let b1 := baseRk + sub
+                  let b2 := b1 + sub
+                  let b3 := b2 + sub
                   match ih baseRk sub nRem fTot actE ws blks with
                   | .none => .none
                   | .some c0 n1 f1 e1 w1 bl1 =>
@@ -2066,7 +2175,8 @@ noncomputable def buildQTabV3 (maxTriRk hiK low15K : Nat) (fq : ForbidPairQ)
                   match ih b3 sub n3 f3 e3 w3 bl3 with
                   | .none => .none
                   | .some c3 n4 f4 e4 w4 bl4 =>
-                  .some (mkQNode c0 c1 c2 c3) n4 f4 e4 w4 bl4)
+                  forceQTab (mkQNode c0 c1 c2 c3) fun qn =>
+                  .some qn n4 f4 e4 w4 bl4)
     depth0 baseRk0 span0 nRem0 fTot0 actE0 ws0 blks0
 
 inductive EdgeSumRes where
@@ -2076,25 +2186,22 @@ noncomputable def sumEdgeIncGoV3 (triTab : QTab) (rem0 incPack0 lR0 lB0 wR0 wB0 
   @Nat.rec (fun _ => Nat → Nat → Nat → Nat → Nat → Nat → EdgeSumRes)
     (fun _ lR lB wR wB ovf => .mk lR lB wR wB ovf)
     (fun _ ih incPack lR lB wR wB ovf =>
-      forceNat (incPack &&& 1023) fun rk =>
+      let rk := incPack &&& 1023
       forceNat (incPack >>> 12) fun incPack1 =>
       @TriSimdRec.casesOn (fun _ => EdgeSumRes) (qtabAt1024Fast triTab rk)
         (ih incPack1 lR lB wR wB ovf)
         (fun tR =>
           forceNat (lR + tR) fun lR1 =>
-          forceNat (ovf ||| lR1) fun ovf1 =>
-          ih incPack1 lR1 lB wR wB ovf1)
+          ih incPack1 lR1 lB wR wB (ovf ||| lR1))
         (fun tB =>
           forceNat (lB + tB) fun lB1 =>
-          forceNat (ovf ||| lB1) fun ovf1 =>
-          ih incPack1 lR lB1 wR wB ovf1)
+          ih incPack1 lR lB1 wR wB (ovf ||| lB1))
         (fun tR tB =>
           forceNat (lR + tR) fun lR1 =>
           forceNat (lB + tB) fun lB1 =>
-          forceNat (ovf ||| lR1 ||| lB1) fun ovf1 =>
-          ih incPack1 lR1 lB1 wR wB ovf1)
+          ih incPack1 lR1 lB1 wR wB (ovf ||| lR1 ||| lB1))
         (fun tR tB yr0 yb0 yr1 yb1 yr2 yb2 =>
-          forceNat ((incPack >>> 10) &&& 3) fun slot =>
+          let slot := (incPack >>> 10) &&& 3
           let yr := @Bool.casesOn (fun _ => Nat) (Nat.beq slot 0)
             (@Bool.casesOn (fun _ => Nat) (Nat.beq slot 1) yr2 yr1) yr0
           let yb := @Bool.casesOn (fun _ => Nat) (Nat.beq slot 0)
@@ -2103,8 +2210,7 @@ noncomputable def sumEdgeIncGoV3 (triTab : QTab) (rem0 incPack0 lR0 lB0 wR0 wB0 
           forceNat (lB + tB) fun lB1 =>
           forceNat (wR + yr) fun wR1 =>
           forceNat (wB + yb) fun wB1 =>
-          forceNat (ovf ||| lR1 ||| lB1 ||| wR1 ||| wB1) fun ovf1 =>
-          ih incPack1 lR1 lB1 wR1 wB1 ovf1))
+          ih incPack1 lR1 lB1 wR1 wB1 (ovf ||| lR1 ||| lB1 ||| wR1 ||| wB1)))
     rem0 incPack0 lR0 lB0 wR0 wB0 ovf0
 
 noncomputable def loopEdgesQV3 (nm2 hiK ceilVec : Nat) (triTab : QTab)
@@ -2145,7 +2251,7 @@ noncomputable def verifySingleBatchSimd (n12 N maxPairRk maxTriRk K accR accB : 
               match popWordF ws1 blks1 with
               | .none => false
               | .some denomVec ws0 blks0 =>
-                  forceNat (ones16Loop K) fun onesK =>
+                  forceNat (ones16Fast K) fun onesK =>
                   forceNat (onesK <<< 15) fun hiK =>
                   forceNat (onesK * 32767) fun low15K =>
                   match Nat.beq (denomVec &&& hiK) 0 with
